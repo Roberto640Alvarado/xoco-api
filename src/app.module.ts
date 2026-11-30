@@ -18,6 +18,7 @@ import { RecipesModule } from './recipes/recipes.module.js';
 import { McpModule } from './mcp/mcp.module.js';
 import { AiChatModule } from './ai-chat/ai-chat.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
+import { ApiKeysModule } from './api-keys/api-keys.module.js';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard.js';
 import { RolesGuard } from './common/guards/roles.guard.js';
 import { ModuleAccessGuard } from './common/guards/module-access.guard.js';
@@ -36,7 +37,7 @@ import { ModuleAccessGuard } from './common/guards/module-access.guard.js';
 // las credenciales reales (idealmente desde variables de entorno, no
 // hardcodeadas), y pasar `instrument: ObserveInstrument` en main.ts.
 @Module({
-  imports: [PrismaModule, UsersModule, AuthModule, OdooModule, SalesModule, GoalsModule, SalesGoalsModule, TicketGoalsModule, WholesaleGoalsModule, InventoryModule, StockRequestsModule, PermissionsModule, RecipesModule, McpModule, AiChatModule, NotificationsModule],
+  imports: [PrismaModule, UsersModule, AuthModule, OdooModule, SalesModule, GoalsModule, SalesGoalsModule, TicketGoalsModule, WholesaleGoalsModule, InventoryModule, StockRequestsModule, PermissionsModule, RecipesModule, McpModule, AiChatModule, NotificationsModule, ApiKeysModule],
   controllers: [AppController],
   providers: [
     AppService,
@@ -45,6 +46,7 @@ import { ModuleAccessGuard } from './common/guards/module-access.guard.js';
     // — ModuleAccessGuard solo puede angostar lo que RolesGuard ya
     // permitió, nunca ampliarlo (ver comentario en ese guard). Endpoints
     // marcados @Public() (ej. POST /auth/login) omiten los tres.
+    // JwtAuthGuard también acepta llaves de API (ApiKeysModule).
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
     { provide: APP_GUARD, useClass: ModuleAccessGuard },

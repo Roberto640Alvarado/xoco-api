@@ -18,4 +18,7 @@ export interface AuthenticatedUser {
   // Permiso individual de Inventario (solo cuenta para VENDEDOR — ver
   // InventoryAccessService.isEnabledFor).
   inventoryEnabled: boolean;
+  // Solo cuando el request llegó con una llave de API (ver ApiKeysService):
+  // la llave actúa como el Super admin que la creó.
+  apiKeyId?: string;
 }

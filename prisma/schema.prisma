@@ -637,3 +637,30 @@ model AiConversationAttachment {
   @@index([messageId])
   @@map("ai_conversation_attachments")
 }
+
+// Llaves de API para que otros sistemas de la empresa (ej. el ERP) consuman
+// esta API sin una sesión de usuario. Se generan en Administración → Llaves
+// de API y solo se guarda su hash SHA-256: la llave completa se muestra una
+// sola vez, al crearla. Cada llave actúa con los permisos del Super admin que
+// la creó, y deja de servir si se revoca, vence o esa cuenta deja de ser un
+// Super admin activo.
+model ApiKey {
+  id             String    @id @default(auto()) @map("_id") @db.ObjectId
+  name           String
+  keyHash        String    @unique
+  // Inicio de la llave ("xoco_sk_Ab12") y sus últimos 4 caracteres, lo único
+  // que se vuelve a mostrar.
+  keyPrefix      String
+  last4          String
+  createdById    String    @db.ObjectId
+  createdByEmail String
+  // null = no vence.
+  expiresAt      DateTime?
+  lastUsedAt     DateTime?
+  revokedAt      DateTime?
+  revokedByEmail String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@map("api_keys")
+}
