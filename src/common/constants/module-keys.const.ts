@@ -34,6 +34,8 @@ export const MODULE_KEYS = [
   'dashboard.inventario',
   'dashboard.inventario-movimientos',
   'dashboard.inventario-solicitudes',
+  'dashboard.pizarra-semanal',
+  'dashboard.informe-semanal',
 ] as const;
 
 export type ModuleKey = (typeof MODULE_KEYS)[number];
@@ -93,4 +95,10 @@ export const MODULE_KEY_CEILING: Record<ModuleKey, Role[]> = {
   // confirma lo recibido, Planta responde y despacha, Admin/Finanzas ven
   // todo el seguimiento. Planta además solo lee el stock (dashboard.inventario).
   'dashboard.inventario-solicitudes': [Role.SUPER_ADMIN, Role.FINANZAS, Role.VENDEDOR, Role.PLANTA],
+  // Pizarra semanal: donde Admin/Finanzas arman el informe de cada tienda
+  // (editor + KPIs + Xoco IA). Nunca la tienda: ella solo ve lo publicado.
+  'dashboard.pizarra-semanal': [Role.SUPER_ADMIN, Role.FINANZAS],
+  // Informe semanal: lo que la tienda recibe — solo los informes PUBLICADOS
+  // de su propia tienda (el servidor fuerza user.posConfigId).
+  'dashboard.informe-semanal': [Role.VENDEDOR],
 };

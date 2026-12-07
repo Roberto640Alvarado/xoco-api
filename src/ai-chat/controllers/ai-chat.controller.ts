@@ -14,6 +14,8 @@ import { AiKeysService } from '../services/ai-keys.service.js';
 import { AiUsageService } from '../services/ai-usage.service.js';
 import { SaveAiKeyDto } from '../dto/save-ai-key.dto.js';
 import { FindAiUsageQueryDto } from '../dto/find-ai-usage-query.dto.js';
+import { WeeklyReportsService } from '../../weekly-reports/services/weekly-reports.service.js';
+import { weekStartOf } from '../../weekly-reports/utils/report-week.util.js';
 
 const PROVIDER_PARAM = new ParseEnumPipe(['claude', 'openai'], { exceptionFactory: () => new NotFoundException('Proveedor de IA desconocido.') });
 
@@ -32,6 +34,7 @@ export class AiChatController {
     private readonly keysService: AiKeysService,
     private readonly usageService: AiUsageService,
     private readonly conversations: AiConversationsService,
+    private readonly weeklyReports: WeeklyReportsService,
   ) {}
 
   @Get('conversations')
@@ -124,6 +127,15 @@ export class AiChatController {
     if (!dto.message.trim() && attachments.length === 0) throw new BadRequestException('Escribe una pregunta o adjunta un archivo.');
     const user = await this.usersService.findById(authUser.id);
     if (!user) throw new NotFoundException('Usuario no encontrado.');
+    // Desde la Pizarra semanal: valida la tienda (404 si no existe) antes de abrir el stream.
+    const focus = dto.reportContext
+      ? {
+          posConfigId: dto.reportContext.posConfigId,
+          storeName: await this.weeklyReports.storeName(dto.reportContext.posConfigId),
+          weekStart: weekStartOf(dto.reportContext.weekEnd),
+          weekEnd: dto.reportContext.weekEnd,
+        }
+      : undefined;
 
     const controller = new AbortController();
     res.on('close', () => controller.abort());
@@ -150,6 +162,7 @@ export class AiChatController {
         conversationId: dto.conversationId,
         message: dto.message,
         attachments,
+        focus,
         signal: controller.signal,
         emit,
       });

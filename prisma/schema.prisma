@@ -638,6 +638,77 @@ model AiConversationAttachment {
   @@map("ai_conversation_attachments")
 }
 
+// Informe semanal por tienda (Pizarra semanal → Informe semanal). Lo arman
+// Super admin/Finanzas en la Pizarra (texto con editor WYSIWYG + gráficas y
+// tablas traídas de Xoco IA) y, al publicarlo, la tienda lo ve en su módulo
+// "Informe semanal". La semana va de sábado a viernes y se identifica por su
+// viernes (`weekEnd`, día local de la tienda "YYYY-MM-DD", igual que el resto
+// de fechas de negocio de la API — nunca un DateTime UTC).
+//
+// `content` es el borrador (documento Tiptap en JSON, validado en
+// report-content.util.ts) y `version` sube en cada guardado: el guardado
+// automático manda la versión con la que abrió y, si otro admin guardó antes,
+// recibe 409 en vez de pisarle el trabajo. Publicar copia el borrador a
+// `publishedContent` y congela los KPIs de la semana en `publishedKpis`: el
+// Vendedor solo ve lo publicado, nunca el borrador.
+model WeeklyStoreReport {
+  id               String    @id @default(auto()) @map("_id") @db.ObjectId
+  posConfigId      Int
+  weekEnd          String
+  content          Json
+  // Secciones de números marcadas en la Pizarra (lista de WeeklyReportSection).
+  // null = todas (informes de antes de que se pudieran elegir).
+  sections         Json?
+  version          Int       @default(1)
+  publishedContent Json?
+  publishedKpis    Json?
+  publishedSections Json?
+  // Versión del borrador que se publicó: si es distinta de `version`, hay
+  // cambios guardados que la tienda todavía no ve.
+  publishedVersion Int?
+  publishedAt      DateTime?
+  publishedByEmail String?
+  createdByEmail   String
+  updatedByEmail   String
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@unique([posConfigId, weekEnd])
+  @@index([posConfigId, publishedAt])
+  @@map("weekly_store_reports")
+}
+
+// Qué tiendas ven el Informe semanal (Vendedor). Mientras una tienda NO
+// tenga fila con enabled=true, sus Vendedores no ven la sección, no reciben
+// el aviso en la campana y sus endpoints responden 403 — aunque Admin o
+// Finanzas publiquen. La Pizarra sigue igual para Admin/Finanzas. Solo
+// SUPER_ADMIN lo cambia (Administración → Informe semanal).
+model StoreWeeklyReportAccess {
+  id             String   @id @default(auto()) @map("_id") @db.ObjectId
+  posConfigId    Int      @unique
+  enabled        Boolean  @default(false)
+  updatedByEmail String
+  updatedAt      DateTime @updatedAt
+
+  @@map("store_weekly_report_access")
+}
+
+// Notificaciones que cada usuario ya leyó. Las notificaciones de la campana
+// se calculan al vuelo (solicitudes, movimientos, informe semanal); aquí solo
+// se guarda que el usuario abrió una, por su id. El id lleva la versión del
+// evento (ej. la fecha de publicación del informe), así que si el evento
+// cambia vuelve a salir como no leída.
+model NotificationRead {
+  id             String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId         String
+  notificationId String
+  readAt         DateTime @default(now())
+
+  @@unique([userId, notificationId])
+  @@index([userId, readAt])
+  @@map("notification_reads")
+}
+
 // Llaves de API para que otros sistemas de la empresa (ej. el ERP) consuman
 // esta API sin una sesión de usuario. Se generan en Administración → Llaves
 // de API y solo se guarda su hash SHA-256: la llave completa se muestra una

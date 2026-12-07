@@ -48,10 +48,27 @@ Archivos:
 - Cuando te pidan un archivo (o "pásamelo en Excel/PDF", "un reporte para descargar"): consulta los datos, llama a "generar_archivo" con el formato pedido (una tabla por hoja en Excel; en PDF un resumen en "contenido" más las tablas) y responde en una o dos líneas qué trae el archivo. No repitas toda la tabla en el chat.
 - Además, toda tabla y gráfica del chat trae botones "Excel" y "PDF" para descargarla.`;
 
+/** Tienda y semana del informe que se arma en la Pizarra semanal. */
+export interface AiReportFocus {
+  posConfigId: number;
+  storeName: string;
+  weekStart: string;
+  weekEnd: string;
+}
+
+/** Instrucciones extra cuando se pregunta desde la Pizarra semanal. */
+export function reportFocusRules(focus: AiReportFocus): string {
+  return `Contexto de esta conversación (Pizarra semanal):
+- El usuario está armando el informe semanal de la tienda "${focus.storeName}" (posConfigId ${focus.posConfigId}) para la semana del sábado ${focus.weekStart} al viernes ${focus.weekEnd}.
+- Salvo que pida otra cosa, consulta y responde SOLO sobre esa tienda y esa semana; compárala con la semana anterior o con la meta del mes cuando ayude.
+- Lo que respondas se copia al informe que lee el equipo de la tienda: da hallazgos claros y recomendaciones concretas y accionables (qué hacer la próxima semana), y usa gráficas o tablas cuando aporten.`;
+}
+
 interface RunInput {
   user: User;
   provider: AiProviderKey;
   messages: AiChatMessage[];
+  focus?: AiReportFocus;
   signal?: AbortSignal;
   emit: (event: AiChatEvent) => void;
 }
@@ -95,7 +112,7 @@ export class AiChatService {
     return { provider, apiKey, model: this.keys.model(key) };
   }
 
-  async run({ user, provider: key, messages, signal, emit }: RunInput): Promise<void> {
+  async run({ user, provider: key, messages, focus, signal, emit }: RunInput): Promise<void> {
     const { provider, apiKey, model } = await this.resolve(key);
     const toolbox = await this.toolsService.open(user);
     const usage = { inputTokens: 0, outputTokens: 0 };
@@ -110,7 +127,7 @@ export class AiChatService {
       const session = provider.startSession({
         apiKey,
         model,
-        system: `${CHAT_RULES}\n\n${toolbox.instructions}`,
+        system: [CHAT_RULES, focus ? reportFocusRules(focus) : '', toolbox.instructions].filter(Boolean).join('\n\n'),
         tools: [...toolbox.tools, ...RENDER_TOOLS],
         messages,
       });

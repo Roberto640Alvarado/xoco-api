@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBase64, IsIn, IsMongoId, IsOptional, IsString, MaxLength, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBase64, IsIn, IsInt, IsMongoId, IsOptional, IsString, MaxLength, Min, MinLength, Validate, ValidateNested } from 'class-validator';
+import { IsWeekEndConstraint } from '../../weekly-reports/dto/weekly-report-board-query.dto.js';
 import { AI_ATTACHMENT_MIME_TYPES, MAX_AI_ATTACHMENTS, MAX_AI_ATTACHMENT_BASE64_LENGTH } from '../utils/ai-attachments.util.js';
 
 export class AiAttachmentInputDto {
@@ -18,6 +19,19 @@ export class AiAttachmentInputDto {
   @IsBase64({}, { message: 'El archivo no llegó bien. Vuelve a adjuntarlo.' })
   @MaxLength(MAX_AI_ATTACHMENT_BASE64_LENGTH, { message: 'Un archivo pesa más de lo permitido.' })
   data: string;
+}
+
+/** Tienda y semana que se está armando en la Pizarra semanal: la IA enfoca sus respuestas ahí. */
+export class AiReportContextDto {
+  @ApiProperty({ example: 12, description: 'Tienda (pos.config de Odoo).' })
+  @IsInt({ message: 'posConfigId debe ser un número entero.' })
+  @Min(1)
+  posConfigId: number;
+
+  @ApiProperty({ example: '2026-12-04', description: 'Viernes con el que cierra la semana (sábado a viernes).' })
+  @IsString()
+  @Validate(IsWeekEndConstraint)
+  weekEnd: string;
 }
 
 export class AiChatRequestDto {
@@ -42,6 +56,12 @@ export class AiChatRequestDto {
   @ValidateNested({ each: true })
   @Type(() => AiAttachmentInputDto)
   attachments?: AiAttachmentInputDto[];
+
+  @ApiPropertyOptional({ type: AiReportContextDto, description: 'Solo desde la Pizarra semanal: tienda y semana del informe que se está armando.' })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => AiReportContextDto)
+  reportContext?: AiReportContextDto;
 }
 
 export class RenameConversationDto {

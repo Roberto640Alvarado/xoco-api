@@ -62,6 +62,10 @@ const MODULE_ROLE_CEILING = [
   // Solicitudes de stock tienda -> planta -> tienda. Es el único módulo
   // que ve el rol Planta (ver module-keys.const.ts).
   { moduleKey: 'dashboard.inventario-solicitudes', roles: [Role.SUPER_ADMIN, Role.FINANZAS, Role.VENDEDOR, Role.PLANTA] },
+  // Informe semanal: Pizarra (la arman Admin/Finanzas) e Informe (lo ve la
+  // tienda) — ver module-keys.const.ts.
+  { moduleKey: 'dashboard.pizarra-semanal', roles: [Role.SUPER_ADMIN, Role.FINANZAS] },
+  { moduleKey: 'dashboard.informe-semanal', roles: [Role.VENDEDOR] },
 ];
 
 async function main() {

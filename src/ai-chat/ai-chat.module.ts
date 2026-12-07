@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { McpModule } from '../mcp/mcp.module.js';
 import { UsersModule } from '../users/users.module.js';
+import { WeeklyReportsModule } from '../weekly-reports/weekly-reports.module.js';
 import { AiChatController } from './controllers/ai-chat.controller.js';
 import { AnthropicProvider } from './providers/anthropic.provider.js';
 import { OpenAiProvider } from './providers/openai.provider.js';
@@ -17,7 +18,7 @@ import { AiConversationsService } from './services/ai-conversations.service.js';
 // Xoco IA: chat del panel con Claude u OpenAI sobre las mismas herramientas
 // de solo lectura del conector MCP, más gráficas y tablas.
 @Module({
-  imports: [McpModule, UsersModule],
+  imports: [McpModule, UsersModule, WeeklyReportsModule],
   controllers: [AiChatController],
   providers: [AiChatService, AiChatToolsService, AnthropicProvider, OpenAiProvider, AiKeysService, AiUsageService, AiKeysRepository, AiUsageRepository, AiUsageResetsRepository, AiConversationsRepository, AiConversationsService],
 })

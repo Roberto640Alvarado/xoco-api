@@ -19,6 +19,7 @@ import { McpModule } from './mcp/mcp.module.js';
 import { AiChatModule } from './ai-chat/ai-chat.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { ApiKeysModule } from './api-keys/api-keys.module.js';
+import { WeeklyReportsModule } from './weekly-reports/weekly-reports.module.js';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard.js';
 import { RolesGuard } from './common/guards/roles.guard.js';
 import { ModuleAccessGuard } from './common/guards/module-access.guard.js';
@@ -37,7 +38,7 @@ import { ModuleAccessGuard } from './common/guards/module-access.guard.js';
 // las credenciales reales (idealmente desde variables de entorno, no
 // hardcodeadas), y pasar `instrument: ObserveInstrument` en main.ts.
 @Module({
-  imports: [PrismaModule, UsersModule, AuthModule, OdooModule, SalesModule, GoalsModule, SalesGoalsModule, TicketGoalsModule, WholesaleGoalsModule, InventoryModule, StockRequestsModule, PermissionsModule, RecipesModule, McpModule, AiChatModule, NotificationsModule, ApiKeysModule],
+  imports: [PrismaModule, UsersModule, AuthModule, OdooModule, SalesModule, GoalsModule, SalesGoalsModule, TicketGoalsModule, WholesaleGoalsModule, InventoryModule, StockRequestsModule, PermissionsModule, RecipesModule, McpModule, AiChatModule, NotificationsModule, ApiKeysModule, WeeklyReportsModule],
   controllers: [AppController],
   providers: [
     AppService,

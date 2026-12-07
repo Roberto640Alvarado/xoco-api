@@ -4,12 +4,15 @@ import type { AuthenticatedUser } from '../../common/interfaces/jwt-payload.inte
 import { OdooService } from '../../odoo/services/odoo.service.js';
 import { InventoryMovementsService } from '../../inventory/services/inventory-movements.service.js';
 import { StockRequestsService } from '../../stock-requests/services/stock-requests.service.js';
+import { WeeklyReportsService } from '../../weekly-reports/services/weekly-reports.service.js';
+import { NotificationReadsRepository } from '../repositories/notification-reads.repository.js';
 
 export type NotificationTone = 'info' | 'warning' | 'success' | 'danger';
 
 export interface NotificationDoc {
+  /** Lleva la versión del evento: si cambia (ej. se vuelve a publicar), es otra notificación sin leer. */
   id: string;
-  kind: 'request' | 'movement';
+  kind: 'request' | 'movement' | 'report';
   tone: NotificationTone;
   title: string;
   description: string;
@@ -17,7 +20,21 @@ export interface NotificationDoc {
   at: Date;
   /** Pantalla donde se atiende. */
   href: string;
+  /** Ya la abrió este usuario. */
+  read: boolean;
 }
+
+export interface NotificationsDoc {
+  items: NotificationDoc[];
+  total: number;
+  /** Cuántas no ha leído (el globo de la campana). */
+  unread: number;
+}
+
+type NewNotification = Omit<NotificationDoc, 'read'>;
+
+/** Lo leído hace más de esto se borra: esas notificaciones ya no aparecen. */
+const READ_RETENTION_DAYS = 90;
 
 const TYPE_LABEL: Record<InventoryMovementType, string> = {
   ENTRADA: 'Entrada',
@@ -29,29 +46,57 @@ const TYPE_LABEL: Record<InventoryMovementType, string> = {
 
 const REQUESTS_HREF = '/dashboard/inventario/solicitudes';
 const MOVEMENTS_HREF = '/dashboard/inventario/movimientos';
+const WEEKLY_REPORT_HREF = '/dashboard/informe-semanal';
 const MAX = 50;
 
 const code = (number: number) => `SOL-${String(number).padStart(4, '0')}`;
+const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+/** "2026-11-28" -> "28 nov". */
+const dayMonth = (date: string) => `${Number(date.slice(8, 10))} ${MONTHS[Number(date.slice(5, 7)) - 1]}`;
 const qty = (value: number) => (Number.isInteger(value) ? String(value) : value.toFixed(2));
 
 // Campana de notificaciones del panel: junta, según el rol, las solicitudes
-// de stock y los movimientos de inventario que piden atención (los mismos que
-// cuentan los globos del menú), con un texto listo para mostrar.
+// de stock, los movimientos de inventario que piden atención y los informes
+// semanales publicados a la tienda, con un texto listo para mostrar, y dice
+// cuáles ya leyó el usuario (notification_reads).
 @Injectable()
 export class NotificationsService {
   constructor(
     private readonly requests: StockRequestsService,
     private readonly movements: InventoryMovementsService,
     private readonly odooService: OdooService,
+    private readonly weeklyReports: WeeklyReportsService,
+    private readonly reads: NotificationReadsRepository,
   ) {}
 
-  async find(user: AuthenticatedUser, sinceMovements?: Date): Promise<{ items: NotificationDoc[]; total: number }> {
-    const [requests, movements] = await Promise.all([
+  async find(user: AuthenticatedUser, sinceMovements?: Date): Promise<NotificationsDoc> {
+    const items = await this.build(user, sinceMovements);
+    const readIds = await this.reads.findReadIds(user.id, items.map((item) => item.id));
+    const withRead = items.map((item) => ({ ...item, read: readIds.has(item.id) }));
+    return { items: withRead, total: withRead.length, unread: withRead.filter((item) => !item.read).length };
+  }
+
+  /** Marca como leídas las que el usuario abrió. */
+  async markRead(user: AuthenticatedUser, ids: string[]): Promise<void> {
+    await this.reads.markRead(user.id, ids);
+  }
+
+  /** "Marcar todo como leído": todas las que hoy le salen al usuario. */
+  async markAllRead(user: AuthenticatedUser, sinceMovements?: Date): Promise<NotificationsDoc> {
+    const items = await this.build(user, sinceMovements);
+    await this.reads.markRead(user.id, items.map((item) => item.id));
+    await this.reads.deleteOlderThan(user.id, new Date(Date.now() - READ_RETENTION_DAYS * 24 * 60 * 60 * 1000));
+    return this.find(user, sinceMovements);
+  }
+
+  private async build(user: AuthenticatedUser, sinceMovements?: Date): Promise<NewNotification[]> {
+    const [requests, movements, weeklyReports] = await Promise.all([
       this.requests.findNotificationItems(user),
       this.movements.findNotificationItems(user, sinceMovements),
+      this.weeklyReports.recentForNotification(user),
     ]);
     const storeNames = movements.length ? await this.storeNames() : new Map<number, string>();
-    const items: NotificationDoc[] = [];
+    const items: NewNotification[] = [];
 
     for (const request of requests) {
       const products = request.lines.filter((line) => !line.addedByPlant).length;
@@ -59,7 +104,7 @@ export class NotificationsService {
       if (user.role === Role.PLANTA) {
         const toAnswer = request.status === StockRequestStatus.SOLICITADA;
         items.push({
-          id: `request-${request.id}`,
+          id: `request-${request.id}-${request.status}-${request.updatedAt.getTime()}`,
           kind: 'request',
           tone: toAnswer ? 'warning' : 'info',
           title: toAnswer ? `Nueva solicitud de ${request.storeName}` : `Lista para despachar: ${code(request.number)}`,
@@ -72,7 +117,7 @@ export class NotificationsService {
       // Vendedor
       if (request.status === StockRequestStatus.EN_CAMINO && request.posConfigId === user.posConfigId) {
         items.push({
-          id: `request-${request.id}`,
+          id: `request-${request.id}-${request.status}-${request.updatedAt.getTime()}`,
           kind: 'request',
           tone: 'info',
           title: `Tu pedido ${code(request.number)} va en camino`,
@@ -82,7 +127,7 @@ export class NotificationsService {
         });
       } else {
         items.push({
-          id: `request-${request.id}`,
+          id: `request-${request.id}-${request.status}-${request.updatedAt.getTime()}`,
           kind: 'request',
           tone: 'warning',
           title: `${request.storeName} te pide productos`,
@@ -98,7 +143,7 @@ export class NotificationsService {
       const what = `${movement.productName} · ${qty(movement.quantity)}`;
       if (movement.status === InventoryMovementStatus.PENDIENTE) {
         items.push({
-          id: `movement-${movement.id}`,
+          id: `movement-${movement.id}-${movement.status}`,
           kind: 'movement',
           tone: 'warning',
           title: `${label} por confirmar en ${storeNames.get(movement.posConfigId) ?? `Tienda ${movement.posConfigId}`}`,
@@ -109,7 +154,7 @@ export class NotificationsService {
       } else {
         const confirmed = movement.status === InventoryMovementStatus.CONFIRMADO;
         items.push({
-          id: `movement-${movement.id}`,
+          id: `movement-${movement.id}-${movement.status}`,
           kind: 'movement',
           tone: confirmed ? 'success' : 'danger',
           title: confirmed ? `Confirmaron tu ${label.toLowerCase()}` : `Rechazaron tu ${label.toLowerCase()}`,
@@ -120,8 +165,21 @@ export class NotificationsService {
       }
     }
 
+    // Vendedor: cada informe semanal que le publicaron a su tienda.
+    weeklyReports.forEach((report, index) => {
+      items.push({
+        id: `report-${report.id}-${report.publishedAt.getTime()}`,
+        kind: 'report',
+        tone: index === 0 ? 'success' : 'info',
+        title: index === 0 ? 'Ya está tu informe semanal' : 'Informe semanal publicado',
+        description: `Semana del ${dayMonth(report.weekStart)} al ${dayMonth(report.weekEnd)}. Toca para verlo.`,
+        at: report.publishedAt,
+        href: `${WEEKLY_REPORT_HREF}?informe=${report.id}`,
+      });
+    });
+
     items.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
-    return { items: items.slice(0, MAX), total: items.length };
+    return items.slice(0, MAX);
   }
 
   private async storeNames(): Promise<Map<number, string>> {

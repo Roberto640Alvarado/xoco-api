@@ -3,7 +3,7 @@ import { Prisma, User } from '../../generated/prisma/index.js';
 import { AiChatMessage, AiProviderKey } from '../providers/provider.types.js';
 import { AiConversationsRepository } from '../repositories/ai-conversations.repository.js';
 import { PreparedAttachment, StoredAttachmentMeta, toAttachmentContent } from '../utils/ai-attachments.util.js';
-import { AiChatEvent, AiChatService } from './ai-chat.service.js';
+import { AiChatEvent, AiChatService, AiReportFocus } from './ai-chat.service.js';
 
 /** Pedazo de una respuesta guardada (mismo formato que dibuja el panel). */
 export type StoredBlock =
@@ -56,6 +56,8 @@ interface AskInput {
   message: string;
   /** Archivos ya validados con prepareAttachments. */
   attachments?: PreparedAttachment[];
+  /** Solo desde la Pizarra semanal: tienda y semana del informe. */
+  focus?: AiReportFocus;
   signal?: AbortSignal;
   emit: (event: AiConversationEvent) => void;
 }
@@ -187,7 +189,7 @@ export class AiConversationsService {
   }
 
   /** Pregunta dentro de un chat (o crea uno nuevo) y guarda pregunta y respuesta. */
-  async ask({ user, provider, conversationId, message, attachments = [], signal, emit }: AskInput): Promise<void> {
+  async ask({ user, provider, conversationId, message, attachments = [], focus, signal, emit }: AskInput): Promise<void> {
     const question = message.trim();
     // Valida el proveedor antes de crear nada.
     const { model } = await this.chatService.resolve(provider);
@@ -218,6 +220,7 @@ export class AiConversationsService {
       user,
       provider,
       messages: history,
+      focus,
       signal,
       emit: (event) => {
         const block = toBlock(event);

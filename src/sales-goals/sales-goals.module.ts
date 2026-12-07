@@ -8,5 +8,7 @@ import { SalesGoalsRepository } from './repositories/sales-goals.repository.js';
   imports: [SalesModule],
   controllers: [SalesGoalsController],
   providers: [SalesGoalsService, SalesGoalsRepository],
+  // El informe semanal (WeeklyReportsModule) reusa el resumen de metas del mes.
+  exports: [SalesGoalsService],
 })
 export class SalesGoalsModule {}

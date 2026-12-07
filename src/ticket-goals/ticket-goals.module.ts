@@ -8,5 +8,7 @@ import { TicketGoalsRepository } from './repositories/ticket-goals.repository.js
   imports: [SalesModule],
   controllers: [TicketGoalsController],
   providers: [TicketGoalsService, TicketGoalsRepository],
+  // El informe semanal (WeeklyReportsModule) reusa el resumen de metas del mes.
+  exports: [TicketGoalsService],
 })
 export class TicketGoalsModule {}
