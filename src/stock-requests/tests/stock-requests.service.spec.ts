@@ -531,6 +531,35 @@ describe('StockRequestsService', () => {
       await expect(ctx.service.cancel(doc.id, { reason: 'x' }, USERS.admin)).rejects.toThrow('ya salió');
     });
 
+    it('una tienda envía a otra sin que se lo pidan: Centro elige Ramblas, despacha y Ramblas recibe', async () => {
+      const doc = await ctx.service.create(
+        { posConfigId: RAMBLAS, sourcePosConfigId: CENTRO, lines: [{ productId: 100, quantity: 4 }] },
+        USERS.otraTienda,
+      );
+      expect(doc).toMatchObject({ posConfigId: RAMBLAS, sourcePosConfigId: CENTRO, status: StockRequestStatus.SOLICITADA });
+
+      const sent = await ctx.service.dispatch(doc.id, { lines: [{ productId: 100, sentQuantity: 4 }] }, USERS.otraTienda);
+      expect(sent.status).toBe(StockRequestStatus.EN_CAMINO);
+      expect(ctx.movements.createConfirmedTransfersOut).toHaveBeenCalledWith(
+        expect.objectContaining({ posConfigId: CENTRO, entries: [{ productId: 100, quantity: 4 }] }),
+      );
+      const received = await ctx.service.receive(doc.id, { lines: [{ productId: 100, receivedQuantity: 4 }] }, USERS.tienda);
+      expect(received.status).toBe(StockRequestStatus.RECIBIDA);
+    });
+
+    it('al enviar, la tienda que recibe tiene que existir y tener Inventario; sin surtir ella, sigue pidiendo para la suya', async () => {
+      await expect(
+        ctx.service.create({ posConfigId: 999, sourcePosConfigId: CENTRO, lines: [{ productId: 100, quantity: 1 }] }, USERS.otraTienda),
+      ).rejects.toThrow('a la que envías no es válida');
+      ctx.access.findAccess.mockResolvedValueOnce({ enabledPosConfigIds: [CENTRO] });
+      await expect(
+        ctx.service.create({ posConfigId: RAMBLAS, sourcePosConfigId: CENTRO, lines: [{ productId: 100, quantity: 1 }] }, USERS.otraTienda),
+      ).rejects.toThrow('no puede recibir envíos');
+      // Ramblas no puede "enviar" a nombre de Centro: se queda como pedido propio a Centro.
+      const doc = await ctx.service.create({ posConfigId: CENTRO, sourcePosConfigId: CENTRO, lines: [{ productId: 100, quantity: 1 }] }, USERS.tienda);
+      expect(doc).toMatchObject({ posConfigId: RAMBLAS, sourcePosConfigId: CENTRO });
+    });
+
     it('la tienda que surte puede cancelar mientras la prepara', async () => {
       const doc = await createTransfer();
       const cancelled = await ctx.service.cancel(doc.id, { reason: 'No tenemos' }, USERS.otraTienda);

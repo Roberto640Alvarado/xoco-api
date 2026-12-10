@@ -34,7 +34,7 @@ export class CreateStockRequestDto {
   @ApiPropertyOptional({
     example: 3,
     description:
-      'Tienda (pos.config) para la que se pide. Obligatoria cuando pide el Admin; para un Vendedor se ignora y se usa su tienda.',
+      'Tienda (pos.config) que recibe. Obligatoria cuando pide el Admin. Para un Vendedor se ignora (se usa su tienda), salvo cuando envía desde su tienda (sourcePosConfigId = su tienda): ahí es la tienda a la que le envía.',
   })
   @IsOptional()
   @IsInt({ message: 'La tienda (posConfigId) debe ser un número entero.' })

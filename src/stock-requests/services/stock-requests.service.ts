@@ -229,6 +229,16 @@ export class StockRequestsService {
     }
   }
 
+  // La tienda que recibe un envío entre tiendas tiene que ser real y tener
+  // Inventario habilitado: sus Vendedores son quienes confirman lo que llegó.
+  private async assertCanReceive(posConfigId: number): Promise<void> {
+    const [storeNames, access] = await Promise.all([this.findStoreNames(), this.accessService.findAccess()]);
+    if (!storeNames.has(posConfigId)) throw new BadRequestException('La tienda a la que envías no es válida.');
+    if (!access.enabledPosConfigIds.includes(posConfigId)) {
+      throw new BadRequestException('Esa tienda todavía no tiene Inventario habilitado: no puede recibir envíos.');
+    }
+  }
+
   private async loadFor(id: string, user: AuthenticatedUser): Promise<StoreStockRequest> {
     const request = await this.repository.findByIdOrThrow(id);
     await this.assertCanAccess(user, request);
@@ -330,14 +340,20 @@ export class StockRequestsService {
   // 1. La tienda pide
   // ---------------------------------------------------------------------
 
-  // Para quién es la solicitud: el Vendedor siempre para SU tienda (lo que
-  // mande el cliente se ignora); el Admin elige la tienda, que tiene que ser
-  // una tienda activa real.
+  // Para quién es la solicitud: el Vendedor pide para SU tienda (lo que
+  // mande el cliente se ignora), salvo cuando él mismo surte: "enviar a otra
+  // tienda" (sourcePosConfigId = su tienda), donde elige la tienda que
+  // recibe, igual que lo haría el Admin. El Admin elige la tienda, que tiene
+  // que ser una tienda activa real.
   private async resolveRequestStore(dto: CreateStockRequestDto, user: AuthenticatedUser): Promise<number> {
     if (user.role === Role.VENDEDOR) {
-      if (user.posConfigId == null) throw new ForbiddenException('Tu usuario no tiene una tienda asignada.');
-      await this.accessService.assertEnabledFor(user, user.posConfigId);
-      return user.posConfigId;
+      const own = user.posConfigId;
+      if (own == null) throw new ForbiddenException('Tu usuario no tiene una tienda asignada.');
+      await this.accessService.assertEnabledFor(user, own);
+      const sendsFromOwnStore = dto.sourcePosConfigId === own && dto.posConfigId != null && dto.posConfigId !== own;
+      if (!sendsFromOwnStore) return own;
+      await this.assertCanReceive(dto.posConfigId as number);
+      return dto.posConfigId as number;
     }
     if (dto.posConfigId == null) throw new BadRequestException('Elige la tienda para la que haces la solicitud.');
     const storeNames = await this.findStoreNames();

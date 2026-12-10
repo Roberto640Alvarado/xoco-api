@@ -87,10 +87,11 @@ export class StockRequestsController {
   @Post()
   @Roles(Role.VENDEDOR, Role.SUPER_ADMIN)
   @ApiOperation({
-    summary: 'Pide stock a planta para una tienda.',
+    summary: 'Pide stock a planta u otra tienda, o envía stock de la propia tienda a otra.',
     description:
       'Crea una solicitud SOLICITADA con los productos indicados. El Vendedor pide para su propia tienda; el Admin elige la tienda con posConfigId (obligatorio). ' +
-      'La tienda confirma la recepción igual que siempre.',
+      'Un Vendedor también puede enviar desde su tienda sin que se lo pidan: sourcePosConfigId = su tienda y posConfigId = la tienda que recibe. ' +
+      'Quien surte despacha (y se le resta del inventario) y la tienda que recibe confirma la recepción igual que siempre.',
   })
   create(@Body() dto: CreateStockRequestDto, @User() user: AuthenticatedUser) {
     return this.requestsService.create(dto, user);
