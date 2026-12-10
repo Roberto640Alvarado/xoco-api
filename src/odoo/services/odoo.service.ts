@@ -80,6 +80,11 @@ export class OdooService {
     try {
       return await fn(credentials);
     } catch (error) {
+      if (error instanceof OdooRequestError && error.rateLimited) {
+        throw new ServiceUnavailableException(
+          'Odoo está recibiendo demasiadas consultas en este momento. Espera unos segundos y vuelve a intentar.',
+        );
+      }
       if (error instanceof OdooRequestError) {
         throw new BadGatewayException(`Odoo respondió con un error: ${error.message}`);
       }

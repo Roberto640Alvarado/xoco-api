@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import axios, { AxiosInstance } from 'axios';
+import axios, { AxiosInstance, isAxiosError } from 'axios';
 import {
   OdooCredentials,
   OdooJsonRpcError,
@@ -20,6 +20,14 @@ import {
   OdooProduct,
   OdooProductCategory,
 } from '../types/odoo-entities.types.js';
+import {
+  ConcurrencyLimiter,
+  ODOO_MAX_CONCURRENT,
+  ODOO_MAX_RETRIES,
+  ODOO_RETRYABLE_STATUSES,
+  retryDelayMs,
+  sleep,
+} from '../utils/odoo-request-limiter.util.js';
 
 // Error propio, para que OdooService lo traduzca a una excepción de Nest
 // en vez de dejar pasar el error crudo de axios/Odoo (ver CLAUDE.md,
@@ -28,6 +36,8 @@ export class OdooRequestError extends Error {
   constructor(
     message: string,
     readonly odooCode?: number,
+    /** Odoo pidió bajar el ritmo (429/503) y no se recuperó tras reintentar. */
+    readonly rateLimited = false,
   ) {
     super(message);
     this.name = 'OdooRequestError';
@@ -42,6 +52,7 @@ export class OdooRepository {
   private readonly logger = new Logger(OdooRepository.name);
   private readonly http: AxiosInstance;
   private requestId = 0;
+  private readonly limiter = new ConcurrencyLimiter(ODOO_MAX_CONCURRENT);
 
   constructor() {
     this.http = axios.create({ timeout: 15_000 });
@@ -61,26 +72,17 @@ export class OdooRepository {
       kwargs = { ...kwargs, context: { lang, ...((kwargs.context as Record<string, unknown> | undefined) ?? {}) } };
     }
 
-    let response;
-    try {
-      response = await this.http.post<
-        OdooJsonRpcSuccess<T> | OdooJsonRpcError
-      >(baseUrl, {
-        jsonrpc: '2.0',
-        method: 'call',
-        params: {
-          service: 'object',
-          method: 'execute_kw',
-          args: [db, uid, apiKey, model, method, args, kwargs],
-        },
-        id: ++this.requestId,
-      });
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Error de red desconocido';
-      this.logger.error(`Fallo de red llamando a Odoo (${model}.${method}): ${message}`);
-      throw new OdooRequestError(`No se pudo contactar a Odoo: ${message}`);
-    }
+    const body = {
+      jsonrpc: '2.0',
+      method: 'call',
+      params: {
+        service: 'object',
+        method: 'execute_kw',
+        args: [db, uid, apiKey, model, method, args, kwargs],
+      },
+      id: ++this.requestId,
+    };
+    const response = await this.limiter.run(() => this.postWithRetry<T>(baseUrl, body, `${model}.${method}`));
 
     if ('error' in response.data) {
       const { code, message } = response.data.error;
@@ -89,6 +91,32 @@ export class OdooRepository {
     }
 
     return response.data.result;
+  }
+
+  // Un 429/503 de Odoo se reintenta (ver odoo-request-limiter.util); cualquier
+  // otro fallo de red se reporta de una.
+  private async postWithRetry<T>(baseUrl: string, body: unknown, label: string) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.http.post<OdooJsonRpcSuccess<T> | OdooJsonRpcError>(baseUrl, body);
+      } catch (error) {
+        const status = isAxiosError(error) ? error.response?.status : undefined;
+        const retryable = status !== undefined && ODOO_RETRYABLE_STATUSES.has(status);
+        if (retryable && attempt < ODOO_MAX_RETRIES) {
+          const retryAfter = isAxiosError(error) ? (error.response?.headers?.['retry-after'] as string | undefined) : undefined;
+          const delay = retryDelayMs(attempt, retryAfter);
+          this.logger.warn(`Odoo pidió esperar (${label}, HTTP ${status}): reintento ${attempt + 1} en ${delay}ms`);
+          await sleep(delay);
+          continue;
+        }
+        const message = error instanceof Error ? error.message : 'Error de red desconocido';
+        this.logger.error(`Fallo de red llamando a Odoo (${label}): ${message}`);
+        if (retryable) {
+          throw new OdooRequestError('Odoo está recibiendo demasiadas consultas en este momento.', undefined, true);
+        }
+        throw new OdooRequestError(`No se pudo contactar a Odoo: ${message}`);
+      }
+    }
   }
 
   private toSearchReadArgs(options: OdooSearchReadOptions = {}) {

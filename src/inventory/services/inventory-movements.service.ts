@@ -26,6 +26,9 @@ export interface CreateConfirmedEntriesInput {
 // aquí a mano: llega con una solicitud recibida (createConfirmedEntries).
 // Las ventas NO pasan por acá (ver el comentario del modelo en
 // schema.prisma).
+// Cuánto se guarda el nombre de un producto antes de volver a preguntarle a Odoo.
+const PRODUCT_NAME_TTL_MS = 10 * 60 * 1000;
+
 @Injectable()
 export class InventoryMovementsService {
   constructor(
@@ -34,17 +37,33 @@ export class InventoryMovementsService {
     private readonly accessService: InventoryAccessService,
   ) {}
 
+  // Nombre de producto ya resuelto, por id. Los nombres casi no cambian y
+  // esta lista se pide seguido (pantalla de Movimientos, avisos de todas las
+  // tiendas): sin esto cada apertura era otra llamada a Odoo, y con muchas
+  // tiendas a la vez Odoo responde 429 (demasiadas consultas).
+  private readonly nameCache = new Map<number, { name: string; expiresAt: number }>();
+
   // Resuelve el nombre de los productos de un lote de movimientos en UNA
-  // sola llamada a Odoo (domain `id in [...]`) en vez de pedir el
-  // catálogo completo — a diferencia de InventoryService.findItemsForStore
-  // (que sí necesita TODO el catálogo para mostrar lo no contado), acá
-  // solo hacen falta los productos que de verdad tienen un movimiento.
+  // sola llamada a Odoo (domain `id in [...]`), y solo de los que no están
+  // en caché — a diferencia de InventoryService.findItemsForStore (que sí
+  // necesita TODO el catálogo para mostrar lo no contado), acá solo hacen
+  // falta los productos que de verdad tienen un movimiento.
   private async findProductNames(productIds: number[]): Promise<Map<number, string>> {
-    if (productIds.length === 0) return new Map();
-    const products = await this.odooService.findProducts({
-      domain: [['id', 'in', Array.from(new Set(productIds))]],
-    });
-    return new Map(products.map((product) => [product.id, product.display_name]));
+    const now = Date.now();
+    const names = new Map<number, string>();
+    const missing: number[] = [];
+    for (const id of new Set(productIds)) {
+      const cached = this.nameCache.get(id);
+      if (cached && cached.expiresAt > now) names.set(id, cached.name);
+      else missing.push(id);
+    }
+    if (missing.length === 0) return names;
+    const products = await this.odooService.findProducts({ domain: [['id', 'in', missing]] });
+    for (const product of products) {
+      names.set(product.id, product.display_name);
+      this.nameCache.set(product.id, { name: product.display_name, expiresAt: now + PRODUCT_NAME_TTL_MS });
+    }
+    return names;
   }
 
   private async toDoc(movement: StoreInventoryMovement, productName?: string): Promise<InventoryMovementDoc> {
