@@ -87,16 +87,34 @@ export class AiProviderError extends Error {
   }
 }
 
-/** Mensaje corto y seguro del error de un proveedor (sin llaves ni cuerpos largos). */
-export async function providerErrorMessage(label: string, response: Response): Promise<string> {
+const NO_CREDIT = /credit|balance|billing|quota|insufficient|payment/i;
+const WHERE_TO_FIX = 'Revísala en Xoco IA → Llaves de API (botón "Probar ahora").';
+
+/**
+ * Mensaje corto y seguro del error de un proveedor (sin llaves ni cuerpos
+ * largos). Distingue llave revocada, llave sin acceso al modelo y cuenta sin
+ * crédito, para que quien lo vea sepa qué arreglar en Llaves de API.
+ */
+export async function providerErrorMessage(label: string, response: Response, model?: string): Promise<string> {
   let detail = '';
+  let code = '';
   try {
-    const body = (await response.json()) as { error?: { message?: string } };
+    const body = (await response.json()) as { error?: { message?: string; code?: string; type?: string } };
     detail = body.error?.message ?? '';
+    code = `${body.error?.code ?? ''} ${body.error?.type ?? ''}`;
   } catch {
     detail = '';
   }
-  if (response.status === 401 || response.status === 403) return `${label}: la llave de la API no es válida o no tiene permiso.`;
+  const text = `${code} ${detail}`;
+  const forModel = model ? ` ${model}` : ' este modelo';
+  if (response.status === 401) return `${label}: la llave de la API no es válida o fue revocada. ${WHERE_TO_FIX}`;
+  if (NO_CREDIT.test(text) && (response.status === 403 || response.status === 429 || response.status === 402)) {
+    return `${label}: la cuenta no tiene crédito o llegó a su límite de gasto. Recarga saldo en la consola de ${label}.`;
+  }
+  if (response.status === 403) {
+    return `${label}: la llave no tiene permiso para usar${forModel}${detail ? ` (${detail.slice(0, 160)})` : ''}. ${WHERE_TO_FIX}`;
+  }
+  if (response.status === 404 && /model/i.test(text)) return `${label}: la llave no tiene acceso al modelo${forModel}. ${WHERE_TO_FIX}`;
   if (response.status === 429) return `${label}: se alcanzó el límite de uso. Intenta en un momento.`;
   if (response.status >= 500) return `${label} no está respondiendo (error ${response.status}). Intenta de nuevo.`;
   return `${label} rechazó la consulta (${response.status})${detail ? `: ${detail.slice(0, 300)}` : '.'}`;

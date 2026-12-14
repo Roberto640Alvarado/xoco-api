@@ -5,6 +5,7 @@ export enum WeeklyReportSection {
   DESTACADOS = 'destacados',
   METAS = 'metas',
   VENTA_DIARIA = 'venta-diaria',
+  CLIENTES_TICKET = 'clientes-ticket',
   PAGOS = 'pagos',
   PRODUCTOS = 'productos',
 }

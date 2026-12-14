@@ -95,7 +95,7 @@ export class OpenAiProvider implements AiProvider {
             include: ['reasoning.encrypted_content'],
           }),
         });
-        if (!response.ok) throw new AiProviderError(await providerErrorMessage(label, response), response.status);
+        if (!response.ok) throw new AiProviderError(await providerErrorMessage(label, response, model), response.status);
 
         const body = (await response.json()) as {
           output?: ResponseItem[];

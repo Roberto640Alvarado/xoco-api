@@ -122,7 +122,7 @@ describe('WeeklyReportsService — pizarra', () => {
   it('un informe nuevo arranca con todas las secciones; las marcadas se guardan en orden', async () => {
     const { service, repository } = setup({ findByStoreWeek: vi.fn(async () => null) });
     await service.save({ posConfigId: 1, weekEnd: '2026-12-04', content: DOC, version: 0 }, 'admin@xoco.com');
-    expect(repository.create).toHaveBeenLastCalledWith(expect.objectContaining({ sections: ['resumen', 'destacados', 'metas', 'venta-diaria', 'pagos', 'productos'] }));
+    expect(repository.create).toHaveBeenLastCalledWith(expect.objectContaining({ sections: ['resumen', 'destacados', 'metas', 'venta-diaria', 'clientes-ticket', 'pagos', 'productos'] }));
     const second = setup();
     await second.service.save(
       { posConfigId: 1, weekEnd: '2026-12-04', content: DOC, version: 3, sections: [WeeklyReportSection.PAGOS, WeeklyReportSection.RESUMEN] },
@@ -134,7 +134,7 @@ describe('WeeklyReportsService — pizarra', () => {
   it('un informe viejo sin secciones muestra todas', async () => {
     const { service } = setup();
     const board = await service.getBoard(1, '2026-12-04');
-    expect(board.sections).toHaveLength(6);
+    expect(board.sections).toHaveLength(7);
   });
 
   it('publicar congela contenido y KPIs de la versión vista', async () => {

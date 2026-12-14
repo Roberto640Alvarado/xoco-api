@@ -75,7 +75,7 @@ export class AnthropicProvider implements AiProvider {
           },
           body: JSON.stringify({ model, max_tokens: input.maxTokens ?? MAX_TOKENS, system: input.system, ...(tools.length ? { tools, ...toolChoice } : {}), messages }),
         });
-        if (!response.ok) throw new AiProviderError(await providerErrorMessage(label, response), response.status);
+        if (!response.ok) throw new AiProviderError(await providerErrorMessage(label, response, model), response.status);
 
         const body = (await response.json()) as {
           content: ContentBlock[];
