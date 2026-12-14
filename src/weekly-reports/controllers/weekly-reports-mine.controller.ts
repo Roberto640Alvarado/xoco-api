@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Role } from '../../generated/prisma/index.js';
 import { RequiresModule } from '../../common/decorators/requires-module.decorator.js';
@@ -6,6 +6,7 @@ import { Roles } from '../../common/decorators/roles.decorator.js';
 import { User } from '../../common/decorators/user.decorator.js';
 import type { AuthenticatedUser } from '../../common/interfaces/jwt-payload.interface.js';
 import { FindWeeklyReportsQueryDto } from '../dto/find-weekly-reports-query.dto.js';
+import { SetChecklistItemDto } from '../dto/save-weekly-report.dto.js';
 import { WeeklyReportsService } from '../services/weekly-reports.service.js';
 
 // Informe semanal de la tienda (Vendedor): solo lo PUBLICADO y solo de su
@@ -31,5 +32,15 @@ export class WeeklyReportsMineController {
   @ApiResponse({ status: 404, description: 'No existe, no está publicado o es de otra tienda.' })
   get(@User() user: AuthenticatedUser, @Param('id') id: string) {
     return this.reportsService.getMine(user, id);
+  }
+
+  @Put(':id/checklist/:itemId')
+  @ApiParam({ name: 'id', description: 'Id del informe.' })
+  @ApiParam({ name: 'itemId', description: 'Id de la tarea del checklist.' })
+  @ApiOperation({ summary: 'La tienda marca (done: true) o desmarca una tarea del checklist. Al marcarla, Admin y Finanzas reciben el aviso con el detalle.' })
+  @ApiResponse({ status: 200, description: 'El informe con el checklist actualizado.' })
+  @ApiResponse({ status: 404, description: 'El informe no existe, no está publicado, es de otra tienda o la tarea ya no está.' })
+  setCheck(@User() user: AuthenticatedUser, @Param('id') id: string, @Param('itemId') itemId: string, @Body() dto: SetChecklistItemDto) {
+    return this.reportsService.setMineCheck(user, id, itemId, dto.done);
   }
 }

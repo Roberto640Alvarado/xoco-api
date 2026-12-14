@@ -1,9 +1,24 @@
 import { WeeklyReportStatus } from '../enums/weekly-report-status.enum.js';
 import type { WeeklyReportSection } from '../enums/weekly-report-section.enum.js';
+import type { ChecklistItem } from '../types/report-checklist.types.js';
 import type { ReportDocument } from '../types/report-content.types.js';
 import type { WeeklyReportKpisDoc } from './weekly-report-kpis.doc.js';
 
 // Formas de respuesta del módulo de informes semanales.
+
+/** Una tarea que la tienda ya marcó como cumplida. */
+export interface ChecklistCheckDoc {
+  itemId: string;
+  doneAt: Date;
+  doneByEmail: string;
+}
+
+/** Tarea del checklist tal como la ve la tienda, con si ya la cumplió. */
+export interface PublishedChecklistItemDoc extends ChecklistItem {
+  done: boolean;
+  doneAt: Date | null;
+  doneByEmail: string | null;
+}
 
 /** Resumen de un informe (listas, selector de tiendas, historial). */
 export interface WeeklyReportSummaryDoc {
@@ -36,6 +51,10 @@ export interface WeeklyReportBoardDoc extends WeeklyReportSummaryDoc {
   content: ReportDocument;
   /** Secciones de números marcadas para la tienda. */
   sections: WeeklyReportSection[];
+  /** Checklist del borrador (lo que se publica). */
+  checklist: ChecklistItem[];
+  /** Tareas publicadas que la tienda ya cumplió (vacío si no está publicado o es "Todas las tiendas"). */
+  checklistChecks: ChecklistCheckDoc[];
   publishedByEmail: string | null;
 }
 
@@ -51,6 +70,8 @@ export interface PublishedWeeklyReportDoc {
   kpis: WeeklyReportKpisDoc | null;
   /** Secciones de números que se publicaron (todas en informes viejos). */
   sections: WeeklyReportSection[];
+  /** Checklist publicado, con lo que la tienda ya cumplió. */
+  checklist: PublishedChecklistItemDoc[];
 }
 
 /** Fila de la lista del Vendedor. */

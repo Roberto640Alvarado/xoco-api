@@ -7,7 +7,14 @@ interface CreateReportData {
   weekEnd: string;
   content: Prisma.InputJsonValue;
   sections: string[];
+  checklist: Prisma.InputJsonValue;
   email: string;
+}
+
+/** Lo opcional de un guardado: solo cambia lo que viene. */
+interface DraftExtras {
+  sections?: string[];
+  checklist?: Prisma.InputJsonValue;
 }
 
 interface PublishData {
@@ -15,6 +22,7 @@ interface PublishData {
   /** No viene en "Todas las tiendas": cada tienda guarda los suyos. */
   publishedKpis?: Prisma.InputJsonValue;
   publishedSections: string[];
+  publishedChecklist: Prisma.InputJsonValue;
   publishedVersion: number;
   publishedByEmail: string;
 }
@@ -42,19 +50,33 @@ export class WeeklyReportsRepository {
 
   create(data: CreateReportData): Promise<WeeklyStoreReport> {
     return this.prisma.weeklyStoreReport.create({
-      data: { posConfigId: data.posConfigId, weekEnd: data.weekEnd, content: data.content, sections: data.sections, createdByEmail: data.email, updatedByEmail: data.email },
+      data: {
+        posConfigId: data.posConfigId,
+        weekEnd: data.weekEnd,
+        content: data.content,
+        sections: data.sections,
+        checklist: data.checklist,
+        createdByEmail: data.email,
+        updatedByEmail: data.email,
+      },
     });
   }
 
   /**
    * Guarda el borrador solo si nadie lo cambió desde `expectedVersion`
    * (bloqueo optimista). Devuelve false si otro admin guardó antes. Las
-   * secciones solo cambian si vienen.
+   * secciones y el checklist solo cambian si vienen.
    */
-  async updateContent(id: string, expectedVersion: number, content: Prisma.InputJsonValue, sections: string[] | undefined, email: string): Promise<boolean> {
+  async updateContent(id: string, expectedVersion: number, content: Prisma.InputJsonValue, extras: DraftExtras, email: string): Promise<boolean> {
     const result = await this.prisma.weeklyStoreReport.updateMany({
       where: { id, version: expectedVersion },
-      data: { content, ...(sections ? { sections } : {}), version: { increment: 1 }, updatedByEmail: email },
+      data: {
+        content,
+        ...(extras.sections ? { sections: extras.sections } : {}),
+        ...(extras.checklist !== undefined ? { checklist: extras.checklist } : {}),
+        version: { increment: 1 },
+        updatedByEmail: email,
+      },
     });
     return result.count > 0;
   }
@@ -75,6 +97,7 @@ export class WeeklyReportsRepository {
         publishedContent: null,
         publishedKpis: null,
         publishedSections: null,
+        publishedChecklist: null,
         publishedVersion: null,
         publishedAt: null,
         publishedByEmail: null,

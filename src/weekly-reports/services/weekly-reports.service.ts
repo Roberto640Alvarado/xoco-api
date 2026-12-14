@@ -1,7 +1,9 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, Role, WeeklyStoreReport } from '../../generated/prisma/index.js';
+import { Prisma, Role, WeeklyChecklistCheck, WeeklyStoreReport } from '../../generated/prisma/index.js';
 import type { AuthenticatedUser } from '../../common/interfaces/jwt-payload.interface.js';
 import {
+  ChecklistCheckDoc,
+  PublishedChecklistItemDoc,
   StorePublishResultDoc,
   PaginatedDoc,
   PublishedWeeklyReportDoc,
@@ -14,9 +16,11 @@ import { SaveWeeklyReportDto } from '../dto/save-weekly-report.dto.js';
 import { FindWeeklyReportsQueryDto } from '../dto/find-weekly-reports-query.dto.js';
 import { ALL_WEEKLY_REPORT_SECTIONS, normalizeSections } from '../enums/weekly-report-section.enum.js';
 import { WeeklyReportSort, WeeklyReportStatus } from '../enums/weekly-report-status.enum.js';
+import { WeeklyChecklistChecksRepository } from '../repositories/weekly-checklist-checks.repository.js';
 import { WeeklyReportsRepository } from '../repositories/weekly-reports.repository.js';
 import type { ReportDocument } from '../types/report-content.types.js';
 import { ReportContentError, emptyReportContent, sanitizeReportContent } from '../utils/report-content.util.js';
+import { normalizeChecklist } from '../utils/report-checklist.util.js';
 import { weekStartOf } from '../utils/report-week.util.js';
 import { WeeklyReportAccessService } from './weekly-report-access.service.js';
 import { WeeklyReportKpisService } from './weekly-report-kpis.service.js';
@@ -29,6 +33,26 @@ const CONFLICT_MESSAGE = 'Otro usuario guardó cambios en este informe mientras 
 /** Cuántos días de informes publicados se ven en la campana de la tienda, y cuántos como máximo. */
 const NOTIFY_DAYS = 45;
 const NOTIFY_MAX = 8;
+/** Tareas cumplidas que ven Admin/Finanzas en la campana (días y máximo). */
+const CHECKS_NOTIFY_DAYS = 45;
+const CHECKS_NOTIFY_MAX = 25;
+
+/** Tarea cumplida por una tienda, para la campana de Admin/Finanzas. */
+export interface ChecklistDoneNotice {
+  id: string;
+  posConfigId: number;
+  storeName: string;
+  weekStart: string;
+  weekEnd: string;
+  itemTitle: string;
+  itemDescription: string | null;
+  doneAt: Date;
+  doneByEmail: string;
+}
+
+function toCheckDoc(check: WeeklyChecklistCheck): ChecklistCheckDoc {
+  return { itemId: check.itemId, doneAt: check.doneAt, doneByEmail: check.doneByEmail };
+}
 
 type ReportVersionInfo = Pick<WeeklyStoreReport, 'version' | 'publishedVersion'>;
 
@@ -76,6 +100,7 @@ export class WeeklyReportsService {
     private readonly repository: WeeklyReportsRepository,
     private readonly kpisService: WeeklyReportKpisService,
     private readonly accessService: WeeklyReportAccessService,
+    private readonly checks: WeeklyChecklistChecksRepository,
   ) {}
 
   private sanitize(content: unknown): ReportDocument {
@@ -87,7 +112,7 @@ export class WeeklyReportsService {
     }
   }
 
-  private toBoard(report: WeeklyStoreReport | null, posConfigId: number, weekEnd: string, storeName: string): WeeklyReportBoardDoc {
+  private toBoard(report: WeeklyStoreReport | null, posConfigId: number, weekEnd: string, storeName: string, checks: WeeklyChecklistCheck[] = []): WeeklyReportBoardDoc {
     if (!report) {
       return {
         id: null,
@@ -103,14 +128,28 @@ export class WeeklyReportsService {
         publishedByEmail: null,
         content: emptyReportContent(),
         sections: [...ALL_WEEKLY_REPORT_SECTIONS],
+        checklist: [],
+        checklistChecks: [],
       };
     }
     return {
       ...toSummary(report, storeName),
       content: report.content as unknown as ReportDocument,
       sections: normalizeSections(report.sections),
+      checklist: normalizeChecklist(report.checklist),
+      checklistChecks: checks.map(toCheckDoc),
       publishedByEmail: report.publishedByEmail,
     };
+  }
+
+  /** Lo cumplido del checklist, solo si el informe de una tienda está publicado. */
+  private checksFor(report: WeeklyStoreReport | null): Promise<WeeklyChecklistCheck[]> {
+    if (!report || !report.publishedAt || report.posConfigId === ALL_STORES_ID) return Promise.resolve([]);
+    return this.checks.findByReport(report.id);
+  }
+
+  private async boardWithChecks(report: WeeklyStoreReport, storeName: string): Promise<WeeklyReportBoardDoc> {
+    return this.toBoard(report, report.posConfigId, report.weekEnd, storeName, await this.checksFor(report));
   }
 
   private async findOrThrow(id: string): Promise<WeeklyStoreReport> {
@@ -128,11 +167,12 @@ export class WeeklyReportsService {
 
   async getBoard(posConfigId: number, weekEnd: string): Promise<WeeklyReportBoardDoc> {
     const [storeName, report] = await Promise.all([this.boardStoreName(posConfigId), this.repository.findByStoreWeek(posConfigId, weekEnd)]);
-    return this.toBoard(report, posConfigId, weekEnd, storeName);
+    return this.toBoard(report, posConfigId, weekEnd, storeName, await this.checksFor(report));
   }
 
   async save(dto: SaveWeeklyReportDto, email: string): Promise<WeeklyReportBoardDoc> {
     const content = this.sanitize(dto.content) as unknown as Prisma.InputJsonValue;
+    const checklist = dto.checklist ? (normalizeChecklist(dto.checklist) as unknown as Prisma.InputJsonValue) : undefined;
     const storeName = await this.boardStoreName(dto.posConfigId);
     const existing = await this.repository.findByStoreWeek(dto.posConfigId, dto.weekEnd);
 
@@ -140,7 +180,7 @@ export class WeeklyReportsService {
       if (dto.version !== 0) throw new ConflictException(CONFLICT_MESSAGE);
       try {
         const sections = dto.sections ? normalizeSections(dto.sections) : [...ALL_WEEKLY_REPORT_SECTIONS];
-        const created = await this.repository.create({ posConfigId: dto.posConfigId, weekEnd: dto.weekEnd, content, sections, email });
+        const created = await this.repository.create({ posConfigId: dto.posConfigId, weekEnd: dto.weekEnd, content, sections, checklist: checklist ?? [], email });
         return this.toBoard(created, dto.posConfigId, dto.weekEnd, storeName);
       } catch (error) {
         // Dos admins empezaron el mismo informe al mismo tiempo (índice único).
@@ -152,10 +192,10 @@ export class WeeklyReportsService {
     // Versión 0 = "lo abrí vacío", pero otro usuario ya lo había empezado.
     if (dto.version === 0) throw new ConflictException(CONFLICT_MESSAGE);
     const sections = dto.sections ? normalizeSections(dto.sections) : undefined;
-    const saved = await this.repository.updateContent(existing.id, dto.version, content, sections, email);
+    const saved = await this.repository.updateContent(existing.id, dto.version, content, { sections, checklist }, email);
     if (!saved) throw new ConflictException(CONFLICT_MESSAGE);
     const updated = await this.findOrThrow(existing.id);
-    return this.toBoard(updated, dto.posConfigId, dto.weekEnd, storeName);
+    return this.boardWithChecks(updated, storeName);
   }
 
   async publish(id: string, version: number, email: string): Promise<WeeklyReportBoardDoc> {
@@ -168,12 +208,14 @@ export class WeeklyReportsService {
       publishedContent: report.content as Prisma.InputJsonValue,
       publishedKpis: kpis as unknown as Prisma.InputJsonValue,
       publishedSections: normalizeSections(report.sections),
+      // Las tareas sin título (a medio escribir) no se publican.
+      publishedChecklist: normalizeChecklist(report.checklist, true) as unknown as Prisma.InputJsonValue,
       publishedVersion: version,
       publishedByEmail: email,
     });
     if (!published) throw new ConflictException(CONFLICT_MESSAGE);
     const updated = await this.findOrThrow(id);
-    return this.toBoard(updated, updated.posConfigId, updated.weekEnd, kpis.storeName);
+    return this.boardWithChecks(updated, kpis.storeName);
   }
 
   /**
@@ -186,6 +228,8 @@ export class WeeklyReportsService {
   private async publishToAllStores(report: WeeklyStoreReport, email: string): Promise<WeeklyReportBoardDoc> {
     const content = report.content as Prisma.InputJsonValue;
     const sections = normalizeSections(report.sections);
+    const checklist = normalizeChecklist(report.checklist) as unknown as Prisma.InputJsonValue;
+    const publishedChecklist = normalizeChecklist(report.checklist, true) as unknown as Prisma.InputJsonValue;
     const stores = await this.kpisService.stores();
     const storeResults: StorePublishResultDoc[] = [];
 
@@ -194,9 +238,9 @@ export class WeeklyReportsService {
         const existing = await this.repository.findByStoreWeek(store.id, report.weekEnd);
         let target: WeeklyStoreReport;
         if (!existing) {
-          target = await this.repository.create({ posConfigId: store.id, weekEnd: report.weekEnd, content, sections, email });
+          target = await this.repository.create({ posConfigId: store.id, weekEnd: report.weekEnd, content, sections, checklist, email });
         } else {
-          if (!(await this.repository.updateContent(existing.id, existing.version, content, sections, email))) throw new ConflictException(CONFLICT_MESSAGE);
+          if (!(await this.repository.updateContent(existing.id, existing.version, content, { sections, checklist }, email))) throw new ConflictException(CONFLICT_MESSAGE);
           target = await this.findOrThrow(existing.id);
         }
         const kpis = await this.kpisService.compute(store.id, report.weekEnd);
@@ -204,6 +248,7 @@ export class WeeklyReportsService {
           publishedContent: content,
           publishedKpis: kpis as unknown as Prisma.InputJsonValue,
           publishedSections: sections,
+          publishedChecklist,
           publishedVersion: target.version,
           publishedByEmail: email,
         });
@@ -215,7 +260,13 @@ export class WeeklyReportsService {
     }
 
     if (storeResults.some((result) => result.ok)) {
-      await this.repository.publish(report.id, report.version, { publishedContent: content, publishedSections: sections, publishedVersion: report.version, publishedByEmail: email });
+      await this.repository.publish(report.id, report.version, {
+        publishedContent: content,
+        publishedSections: sections,
+        publishedChecklist,
+        publishedVersion: report.version,
+        publishedByEmail: email,
+      });
     }
     const updated = await this.findOrThrow(report.id);
     return { ...this.toBoard(updated, ALL_STORES_ID, updated.weekEnd, ALL_STORES_NAME), storeResults };
@@ -325,7 +376,70 @@ export class WeeklyReportsService {
       content: report.publishedContent as unknown as ReportDocument,
       kpis,
       sections: normalizeSections(report.publishedSections),
+      checklist: this.publishedChecklist(report, await this.checks.findByReport(report.id)),
     };
+  }
+
+  /** El checklist publicado con lo que la tienda ya cumplió. */
+  private publishedChecklist(report: WeeklyStoreReport, checks: WeeklyChecklistCheck[]): PublishedChecklistItemDoc[] {
+    const byItem = new Map(checks.map((check) => [check.itemId, check]));
+    return normalizeChecklist(report.publishedChecklist, true).map((item) => {
+      const check = byItem.get(item.id);
+      return { ...item, done: Boolean(check), doneAt: check?.doneAt ?? null, doneByEmail: check?.doneByEmail ?? null };
+    });
+  }
+
+  /**
+   * La tienda marca (o desmarca) una tarea del checklist de su informe
+   * publicado. Al marcarla, Admin y Finanzas la ven en su campana con el
+   * detalle de la tarea. Solo su propia tienda y solo tareas publicadas.
+   */
+  async setMineCheck(user: AuthenticatedUser, id: string, itemId: string, done: boolean): Promise<PublishedWeeklyReportDoc> {
+    const report = isObjectId(id) ? await this.repository.findById(id) : null;
+    if (!report || !user.posConfigId || report.posConfigId !== user.posConfigId || !report.publishedAt || !report.publishedContent) {
+      throw new NotFoundException('Ese informe no existe o todavía no se publicó.');
+    }
+    await this.accessService.assertVisibleFor(user);
+    const item = normalizeChecklist(report.publishedChecklist, true).find((entry) => entry.id === itemId);
+    if (!item) throw new NotFoundException('Esa tarea ya no está en el checklist. Recarga el informe.');
+    if (done) {
+      await this.checks.mark({
+        reportId: report.id,
+        posConfigId: report.posConfigId,
+        weekEnd: report.weekEnd,
+        itemId: item.id,
+        itemTitle: item.title,
+        itemDescription: item.description || null,
+        doneByEmail: user.email,
+      });
+    } else {
+      await this.checks.unmark(report.id, item.id);
+    }
+    return this.getMine(user, id);
+  }
+
+  /**
+   * Para la campana de Admin/Finanzas: tareas del checklist que las tiendas
+   * marcaron como cumplidas en los últimos días, la más reciente primero.
+   */
+  async recentChecksForNotification(user: AuthenticatedUser): Promise<ChecklistDoneNotice[]> {
+    if (user.role !== Role.SUPER_ADMIN && user.role !== Role.FINANZAS) return [];
+    const since = new Date(Date.now() - CHECKS_NOTIFY_DAYS * 24 * 60 * 60 * 1000);
+    const checks = await this.checks.findDoneSince(since, CHECKS_NOTIFY_MAX);
+    if (checks.length === 0) return [];
+    const stores = await this.kpisService.stores().catch(() => []);
+    const names = new Map(stores.map((store) => [store.id, store.name]));
+    return checks.map((check) => ({
+      id: check.id,
+      posConfigId: check.posConfigId,
+      storeName: names.get(check.posConfigId) ?? `Tienda ${check.posConfigId}`,
+      weekStart: weekStartOf(check.weekEnd),
+      weekEnd: check.weekEnd,
+      itemTitle: check.itemTitle,
+      itemDescription: check.itemDescription,
+      doneAt: check.doneAt,
+      doneByEmail: check.doneByEmail,
+    }));
   }
 
   /**

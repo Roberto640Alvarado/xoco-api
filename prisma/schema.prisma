@@ -663,6 +663,11 @@ model WeeklyStoreReport {
   publishedContent Json?
   publishedKpis    Json?
   publishedSections Json?
+  // Checklist de tareas para la tienda (lista de { id, title, description }).
+  // `checklist` es el borrador; `publishedChecklist`, lo que ve la tienda.
+  // Lo que la tienda ya cumplió vive aparte, en weekly_checklist_checks.
+  checklist          Json?
+  publishedChecklist Json?
   // Versión del borrador que se publicó: si es distinta de `version`, hay
   // cambios guardados que la tienda todavía no ve.
   publishedVersion Int?
@@ -676,6 +681,27 @@ model WeeklyStoreReport {
   @@unique([posConfigId, weekEnd])
   @@index([posConfigId, publishedAt])
   @@map("weekly_store_reports")
+}
+
+// Tarea del checklist del informe semanal que la tienda marcó como cumplida.
+// Una fila por informe y tarea (itemId = id de la tarea en publishedChecklist).
+// Guarda el título y la descripción tal como estaban al marcarla, para el
+// aviso a Admin/Finanzas aunque después se edite el checklist. Desmarcar
+// borra la fila.
+model WeeklyChecklistCheck {
+  id              String   @id @default(auto()) @map("_id") @db.ObjectId
+  reportId        String   @db.ObjectId
+  posConfigId     Int
+  weekEnd         String
+  itemId          String
+  itemTitle       String
+  itemDescription String?
+  doneByEmail     String
+  doneAt          DateTime @default(now())
+
+  @@unique([reportId, itemId])
+  @@index([doneAt])
+  @@map("weekly_checklist_checks")
 }
 
 // Qué tiendas ven el Informe semanal (Vendedor). Mientras una tienda NO

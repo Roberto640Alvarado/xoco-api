@@ -1,7 +1,28 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { ArrayUnique, IsArray, IsEnum, IsInt, IsObject, IsOptional, Min } from 'class-validator';
+import { Type } from 'class-transformer';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsEnum, IsInt, IsObject, IsOptional, IsString, Matches, MaxLength, Min, ValidateNested } from 'class-validator';
+import { CHECKLIST_DESCRIPTION_MAX, CHECKLIST_MAX_ITEMS, CHECKLIST_TITLE_MAX } from '../utils/report-checklist.util.js';
 import { WeeklyReportSection } from '../enums/weekly-report-section.enum.js';
 import { WeeklyReportBoardQueryDto } from './weekly-report-board-query.dto.js';
+
+/** Una tarea del checklist para la tienda. */
+export class ChecklistItemDto {
+  @ApiProperty({ example: 'k3f9a2', description: 'Id de la tarea (lo genera la Pizarra; se conserva al editar).' })
+  @IsString()
+  @Matches(/^[A-Za-z0-9_-]{1,40}$/, { message: 'Una tarea del checklist tiene un id inválido.' })
+  id!: string;
+
+  @ApiProperty({ example: 'Cambiar la vitrina navideña', description: `Qué hacer (hasta ${CHECKLIST_TITLE_MAX} caracteres). En el borrador puede ir vacío; al publicar se omiten las tareas sin título.` })
+  @IsString()
+  @MaxLength(CHECKLIST_TITLE_MAX, { message: `El título de una tarea puede tener hasta ${CHECKLIST_TITLE_MAX} caracteres.` })
+  title!: string;
+
+  @ApiPropertyOptional({ example: 'Usar los adornos que llegaron de Planta y tomar foto.', description: `Detalle (hasta ${CHECKLIST_DESCRIPTION_MAX} caracteres).` })
+  @IsOptional()
+  @IsString()
+  @MaxLength(CHECKLIST_DESCRIPTION_MAX, { message: `La descripción de una tarea puede tener hasta ${CHECKLIST_DESCRIPTION_MAX} caracteres.` })
+  description?: string;
+}
 
 export class SaveWeeklyReportDto extends WeeklyReportBoardQueryDto {
   @ApiProperty({
@@ -27,6 +48,17 @@ export class SaveWeeklyReportDto extends WeeklyReportBoardQueryDto {
   @ArrayUnique({ message: 'Hay secciones repetidas.' })
   @IsEnum(WeeklyReportSection, { each: true, message: 'Hay una sección que no existe.' })
   sections?: WeeklyReportSection[];
+
+  @ApiPropertyOptional({
+    type: [ChecklistItemDto],
+    description: `Checklist de tareas para la tienda (hasta ${CHECKLIST_MAX_ITEMS}). Si no viene, se queda el que ya tenía.`,
+  })
+  @IsOptional()
+  @IsArray({ message: 'El checklist debe ser una lista.' })
+  @ArrayMaxSize(CHECKLIST_MAX_ITEMS, { message: `El checklist puede tener hasta ${CHECKLIST_MAX_ITEMS} tareas.` })
+  @ValidateNested({ each: true })
+  @Type(() => ChecklistItemDto)
+  checklist?: ChecklistItemDto[];
 }
 
 export class PublishWeeklyReportDto {
@@ -34,4 +66,11 @@ export class PublishWeeklyReportDto {
   @IsInt()
   @Min(1)
   version!: number;
+}
+
+/** La tienda marca (o desmarca) una tarea del checklist. */
+export class SetChecklistItemDto {
+  @ApiProperty({ example: true, description: 'true = ya la cumplió (avisa a Admin/Finanzas); false = la desmarca.' })
+  @IsBoolean({ message: 'Indica si la tarea está hecha (true o false).' })
+  done!: boolean;
 }

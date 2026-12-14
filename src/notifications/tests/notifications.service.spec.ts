@@ -5,6 +5,7 @@ import type { StockRequestsService } from '../../stock-requests/services/stock-r
 import type { InventoryMovementsService } from '../../inventory/services/inventory-movements.service.js';
 import type { OdooService } from '../../odoo/services/odoo.service.js';
 import type { WeeklyReportsService } from '../../weekly-reports/services/weekly-reports.service.js';
+import type { PermissionsService } from '../../permissions/services/permissions.service.js';
 import type { NotificationReadsRepository } from '../repositories/notification-reads.repository.js';
 import type { AuthenticatedUser } from '../../common/interfaces/jwt-payload.interface.js';
 
@@ -35,7 +36,7 @@ const movement = (over: Record<string, unknown>) => ({
   ...over,
 });
 
-function setup(requests: unknown[], movements: unknown[], weeklyReports: unknown[] = [], readIds: string[] = []) {
+function setup(requests: unknown[], movements: unknown[], weeklyReports: unknown[] = [], readIds: string[] = [], checks: unknown[] = [], boardEnabled = true) {
   const reads = {
     findReadIds: vi.fn(async () => new Set(readIds)),
     markRead: vi.fn(async () => undefined),
@@ -45,8 +46,9 @@ function setup(requests: unknown[], movements: unknown[], weeklyReports: unknown
     { findNotificationItems: vi.fn(async () => requests) } as unknown as StockRequestsService,
     { findNotificationItems: vi.fn(async () => movements) } as unknown as InventoryMovementsService,
     { findPosConfigs: vi.fn(async () => [{ id: 1, name: 'CENTRIKA' }]) } as unknown as OdooService,
-    { recentForNotification: vi.fn(async () => weeklyReports) } as unknown as WeeklyReportsService,
+    { recentForNotification: vi.fn(async () => weeklyReports), recentChecksForNotification: vi.fn(async () => checks) } as unknown as WeeklyReportsService,
     reads as unknown as NotificationReadsRepository,
+    { isEnabledForRole: vi.fn(async () => boardEnabled) } as unknown as PermissionsService,
   );
   return Object.assign(service, { readsMock: reads });
 }
@@ -116,5 +118,32 @@ describe('NotificationsService', () => {
     const service = setup([], [movement({})]);
     await service.markAllRead({ id: 'u1', role: Role.SUPER_ADMIN } as AuthenticatedUser);
     expect(service.readsMock.markRead).toHaveBeenCalledWith('u1', ['movement-m1-PENDIENTE']);
+  });
+
+  it('Admin/Finanzas: tarea del checklist cumplida, con su detalle y el link a la Pizarra de esa tienda y semana', async () => {
+    const check = {
+      id: 'k1',
+      posConfigId: 2,
+      storeName: 'San Benito',
+      weekStart: '2026-11-28',
+      weekEnd: '2026-12-04',
+      itemTitle: 'Cambiar la vitrina navideña',
+      itemDescription: 'Con los adornos que llegaron de Planta.',
+      doneAt: new Date('2026-12-05T15:00:00Z'),
+      doneByEmail: 'sanbenito@xoco.com',
+    };
+    const service = setup([], [], [], [], [check]);
+    const { items } = await service.find({ role: Role.FINANZAS } as AuthenticatedUser);
+    expect(items[0]).toMatchObject({
+      id: 'check-k1',
+      kind: 'checklist',
+      tone: 'success',
+      title: 'San Benito cumplió: Cambiar la vitrina navideña',
+      description: 'Con los adornos que llegaron de Planta. · Semana del 28 nov al 4 dic · marcó sanbenito@xoco.com',
+      href: '/dashboard/pizarra-semanal?tienda=2&semana=2026-12-04#checklist',
+    });
+    // Sin permiso a la Pizarra no le llega (el link no le abriría).
+    const noBoard = setup([], [], [], [], [check], false);
+    expect((await noBoard.find({ role: Role.FINANZAS } as AuthenticatedUser)).items).toEqual([]);
   });
 });

@@ -4,6 +4,7 @@ import { Role } from '../../generated/prisma/index.js';
 import type { AuthenticatedUser } from '../../common/interfaces/jwt-payload.interface.js';
 import { WeeklyReportSection } from '../enums/weekly-report-section.enum.js';
 import { WeeklyReportSort, WeeklyReportStatus } from '../enums/weekly-report-status.enum.js';
+import type { WeeklyChecklistChecksRepository } from '../repositories/weekly-checklist-checks.repository.js';
 import type { WeeklyReportsRepository } from '../repositories/weekly-reports.repository.js';
 import type { WeeklyReportKpisService } from '../services/weekly-report-kpis.service.js';
 import type { WeeklyReportAccessService } from '../services/weekly-report-access.service.js';
@@ -32,7 +33,7 @@ const report = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-function setup(repoOverrides: Record<string, unknown> = {}, visible = true) {
+function setup(repoOverrides: Record<string, unknown> = {}, visible = true, checksOverrides: Record<string, unknown> = {}) {
   const repository = {
     findById: vi.fn(async () => report()),
     findByStoreWeek: vi.fn(async () => report()),
@@ -63,12 +64,20 @@ function setup(repoOverrides: Record<string, unknown> = {}, visible = true) {
       if (!visible) throw new ForbiddenException('El informe semanal todavía no está habilitado para tu tienda.');
     }),
   };
+  const checks = {
+    findByReport: vi.fn(async () => []),
+    mark: vi.fn(async () => ({})),
+    unmark: vi.fn(async () => undefined),
+    findDoneSince: vi.fn(async () => []),
+    ...checksOverrides,
+  };
   const service = new WeeklyReportsService(
     repository as unknown as WeeklyReportsRepository,
     kpis as unknown as WeeklyReportKpisService,
     access as unknown as WeeklyReportAccessService,
+    checks as unknown as WeeklyChecklistChecksRepository,
   );
-  return { service, repository, kpis, access };
+  return { service, repository, kpis, access, checks };
 }
 
 const vendedor = (posConfigId: number | null = 1) => ({ id: 'u1', role: Role.VENDEDOR, posConfigId }) as AuthenticatedUser;
@@ -128,7 +137,7 @@ describe('WeeklyReportsService — pizarra', () => {
       { posConfigId: 1, weekEnd: '2026-12-04', content: DOC, version: 3, sections: [WeeklyReportSection.PAGOS, WeeklyReportSection.RESUMEN] },
       'admin@xoco.com',
     );
-    expect(second.repository.updateContent).toHaveBeenCalledWith(ID, 3, DOC, ['resumen', 'pagos'], 'admin@xoco.com');
+    expect(second.repository.updateContent).toHaveBeenCalledWith(ID, 3, DOC, { sections: ['resumen', 'pagos'], checklist: undefined }, 'admin@xoco.com');
   });
 
   it('un informe viejo sin secciones muestra todas', async () => {
@@ -182,7 +191,7 @@ describe('WeeklyReportsService — Todas las tiendas', () => {
       create: vi.fn(async (data: { posConfigId: number }) => report({ id: 'd'.repeat(24), posConfigId: data.posConfigId, version: 1 })),
     });
     const result = await service.publish(ALL_ID, 3, 'admin@xoco.com');
-    expect(repository.updateContent).toHaveBeenCalledWith(existing.id, 5, DOC, ['resumen', 'pagos'], 'admin@xoco.com');
+    expect(repository.updateContent).toHaveBeenCalledWith(existing.id, 5, DOC, { sections: ['resumen', 'pagos'], checklist: [] }, 'admin@xoco.com');
     expect(repository.create).toHaveBeenCalledWith(expect.objectContaining({ posConfigId: 2, sections: ['resumen', 'pagos'] }));
     expect(kpis.compute).toHaveBeenCalledWith(1, '2026-12-04');
     expect(kpis.compute).toHaveBeenCalledWith(2, '2026-12-04');
@@ -264,6 +273,71 @@ describe('WeeklyReportsService — informe del Vendedor', () => {
     const recent = await service.recentForNotification(vendedor(1));
     expect(repository.findPublishedSince).toHaveBeenCalledWith(1, expect.any(Date), 8);
     expect(recent).toEqual([{ id: ID, weekStart: '2026-11-28', weekEnd: '2026-12-04', publishedAt: at }]);
+  });
+
+  describe('checklist', () => {
+    const CHECKLIST = [
+      { id: 'vitrina', title: 'Cambiar la vitrina navideña', description: 'Con los adornos de Planta.' },
+      { id: 'borrador', title: '   ', description: 'A medio escribir' },
+    ];
+    const admin = { id: 'a1', role: Role.SUPER_ADMIN, email: 'admin@xoco.com' } as AuthenticatedUser;
+
+    it('se guarda limpio con el borrador (sin ids repetidos ni basura)', async () => {
+      const { service, repository } = setup();
+      await service.save(
+        { posConfigId: 1, weekEnd: '2026-12-04', content: DOC, version: 3, checklist: [...CHECKLIST, { id: 'vitrina', title: 'Repetida' }, { id: 'mal id!', title: 'x' }] as never },
+        'admin@xoco.com',
+      );
+      expect(repository.updateContent).toHaveBeenCalledWith(
+        ID,
+        3,
+        DOC,
+        { sections: undefined, checklist: [CHECKLIST[0], { id: 'borrador', title: '', description: 'A medio escribir' }] },
+        'admin@xoco.com',
+      );
+    });
+
+    it('al publicar solo van las tareas con título; el tablero trae lo que la tienda ya cumplió', async () => {
+      const doneAt = new Date('2026-12-05T15:00:00Z');
+      const { service, repository } = setup({}, true, {
+        findByReport: vi.fn(async () => [{ itemId: 'vitrina', doneAt, doneByEmail: 'centrika@xoco.com' }]),
+      });
+      repository.findById.mockResolvedValueOnce(report({ checklist: CHECKLIST })).mockResolvedValueOnce(report({ checklist: CHECKLIST, publishedVersion: 3, publishedAt: new Date() }));
+      const board = await service.publish(ID, 3, 'admin@xoco.com');
+      expect(repository.publish).toHaveBeenCalledWith(ID, 3, expect.objectContaining({ publishedChecklist: [CHECKLIST[0]] }));
+      expect(board.checklistChecks).toEqual([{ itemId: 'vitrina', doneAt, doneByEmail: 'centrika@xoco.com' }]);
+    });
+
+    it('la tienda ve su checklist con lo cumplido y puede marcar y desmarcar solo sus tareas', async () => {
+      const published = report({ publishedContent: DOC, publishedAt: new Date(), publishedVersion: 3, publishedChecklist: [CHECKLIST[0]], publishedKpis: { storeName: 'CENTRIKA' } });
+      const { service, checks } = setup({ findById: vi.fn(async () => published) });
+      const user = { ...vendedor(1), email: 'centrika@xoco.com' } as AuthenticatedUser;
+      const mine = await service.getMine(user, ID);
+      expect(mine.checklist).toEqual([{ ...CHECKLIST[0], done: false, doneAt: null, doneByEmail: null }]);
+
+      await service.setMineCheck(user, ID, 'vitrina', true);
+      expect(checks.mark).toHaveBeenCalledWith(
+        expect.objectContaining({ reportId: ID, posConfigId: 1, weekEnd: '2026-12-04', itemId: 'vitrina', itemTitle: 'Cambiar la vitrina navideña', doneByEmail: 'centrika@xoco.com' }),
+      );
+      await service.setMineCheck(user, ID, 'vitrina', false);
+      expect(checks.unmark).toHaveBeenCalledWith(ID, 'vitrina');
+
+      await expect(service.setMineCheck(user, ID, 'no-existe', true)).rejects.toThrow('ya no está en el checklist');
+      await expect(service.setMineCheck({ ...user, posConfigId: 2 } as AuthenticatedUser, ID, 'vitrina', true)).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('la campana de Admin/Finanzas trae lo cumplido con el nombre de la tienda; la tienda no', async () => {
+      const doneAt = new Date('2026-12-05T15:00:00Z');
+      const { service } = setup({}, true, {
+        findDoneSince: vi.fn(async () => [
+          { id: 'k1', posConfigId: 2, weekEnd: '2026-12-04', itemTitle: 'Cambiar la vitrina', itemDescription: null, doneAt, doneByEmail: 'sb@xoco.com' },
+        ]),
+      });
+      expect(await service.recentChecksForNotification(admin)).toEqual([
+        { id: 'k1', posConfigId: 2, storeName: 'SAN BENITO', weekStart: '2026-11-28', weekEnd: '2026-12-04', itemTitle: 'Cambiar la vitrina', itemDescription: null, doneAt, doneByEmail: 'sb@xoco.com' },
+      ]);
+      expect(await service.recentChecksForNotification(vendedor(1))).toEqual([]);
+    });
   });
 
   it('id inválido es 404, sin consultar la base', async () => {

@@ -5,6 +5,7 @@ import { OdooService } from '../../odoo/services/odoo.service.js';
 import { InventoryMovementsService } from '../../inventory/services/inventory-movements.service.js';
 import { StockRequestsService } from '../../stock-requests/services/stock-requests.service.js';
 import { WeeklyReportsService } from '../../weekly-reports/services/weekly-reports.service.js';
+import { PermissionsService } from '../../permissions/services/permissions.service.js';
 import { NotificationReadsRepository } from '../repositories/notification-reads.repository.js';
 
 export type NotificationTone = 'info' | 'warning' | 'success' | 'danger';
@@ -12,7 +13,7 @@ export type NotificationTone = 'info' | 'warning' | 'success' | 'danger';
 export interface NotificationDoc {
   /** Lleva la versión del evento: si cambia (ej. se vuelve a publicar), es otra notificación sin leer. */
   id: string;
-  kind: 'request' | 'movement' | 'report';
+  kind: 'request' | 'movement' | 'report' | 'checklist';
   tone: NotificationTone;
   title: string;
   description: string;
@@ -47,12 +48,15 @@ const TYPE_LABEL: Record<InventoryMovementType, string> = {
 const REQUESTS_HREF = '/dashboard/inventario/solicitudes';
 const MOVEMENTS_HREF = '/dashboard/inventario/movimientos';
 const WEEKLY_REPORT_HREF = '/dashboard/informe-semanal';
+const BOARD_HREF = '/dashboard/pizarra-semanal';
+const BOARD_MODULE = 'dashboard.pizarra-semanal';
 const MAX = 50;
 
 const code = (number: number) => `SOL-${String(number).padStart(4, '0')}`;
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 /** "2026-11-28" -> "28 nov". */
 const dayMonth = (date: string) => `${Number(date.slice(8, 10))} ${MONTHS[Number(date.slice(5, 7)) - 1]}`;
+const shorten = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
 const qty = (value: number) => (Number.isInteger(value) ? String(value) : value.toFixed(2));
 
 // Campana de notificaciones del panel: junta, según el rol, las solicitudes
@@ -67,6 +71,7 @@ export class NotificationsService {
     private readonly odooService: OdooService,
     private readonly weeklyReports: WeeklyReportsService,
     private readonly reads: NotificationReadsRepository,
+    private readonly permissions: PermissionsService,
   ) {}
 
   async find(user: AuthenticatedUser, sinceMovements?: Date): Promise<NotificationsDoc> {
@@ -90,10 +95,11 @@ export class NotificationsService {
   }
 
   private async build(user: AuthenticatedUser, sinceMovements?: Date): Promise<NewNotification[]> {
-    const [requests, movements, weeklyReports] = await Promise.all([
+    const [requests, movements, weeklyReports, checklistDone] = await Promise.all([
       this.requests.findNotificationItems(user),
       this.movements.findNotificationItems(user, sinceMovements),
       this.weeklyReports.recentForNotification(user),
+      this.checklistNotices(user),
     ]);
     const storeNames = movements.length ? await this.storeNames() : new Map<number, string>();
     const items: NewNotification[] = [];
@@ -178,8 +184,30 @@ export class NotificationsService {
       });
     });
 
+    // Admin/Finanzas: cada tarea del checklist que una tienda marcó como cumplida.
+    for (const check of checklistDone) {
+      items.push({
+        id: `check-${check.id}`,
+        kind: 'checklist',
+        tone: 'success',
+        title: `${check.storeName} cumplió: ${check.itemTitle}`,
+        description: [check.itemDescription ? shorten(check.itemDescription, 140) : null, `Semana del ${dayMonth(check.weekStart)} al ${dayMonth(check.weekEnd)}`, `marcó ${check.doneByEmail}`]
+          .filter(Boolean)
+          .join(' · '),
+        at: check.doneAt,
+        href: `${BOARD_HREF}?tienda=${check.posConfigId}&semana=${check.weekEnd}#checklist`,
+      });
+    }
+
     items.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
     return items.slice(0, MAX);
+  }
+
+  /** Solo a quien puede abrir la Pizarra (rol y permiso del módulo). */
+  private async checklistNotices(user: AuthenticatedUser) {
+    if (user.role !== Role.SUPER_ADMIN && user.role !== Role.FINANZAS) return [];
+    if (!(await this.permissions.isEnabledForRole(user.role, BOARD_MODULE))) return [];
+    return this.weeklyReports.recentChecksForNotification(user);
   }
 
   private async storeNames(): Promise<Map<number, string>> {
