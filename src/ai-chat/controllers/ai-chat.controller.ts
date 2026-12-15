@@ -98,8 +98,8 @@ export class AiChatController {
 
   @Delete('keys/:provider')
   @ApiOperation({ summary: 'Quita la llave guardada en el panel (si hay variable en el servidor, se vuelve a usar esa).' })
-  removeKey(@Param('provider', PROVIDER_PARAM) provider: 'claude' | 'openai') {
-    return this.keysService.remove(provider);
+  removeKey(@User() user: AuthenticatedUser, @Param('provider', PROVIDER_PARAM) provider: 'claude' | 'openai') {
+    return this.keysService.remove(provider, user.email);
   }
 
   @Get('usage')

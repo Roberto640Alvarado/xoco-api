@@ -23,6 +23,12 @@ export class AiUsageRepository {
     return this.prisma.aiUsageLog.findMany({ where, orderBy: { createdAt: 'desc' }, skip, take });
   }
 
+  /** Gasto y número de consultas que cumplen `where` (sin traer las filas). */
+  async sum(where: Prisma.AiUsageLogWhereInput): Promise<{ costUsd: number; queries: number }> {
+    const result = await this.prisma.aiUsageLog.aggregate({ where, _sum: { costUsd: true }, _count: { _all: true } });
+    return { costUsd: result._sum.costUsd ?? 0, queries: result._count._all };
+  }
+
   count(where: Prisma.AiUsageLogWhereInput) {
     return this.prisma.aiUsageLog.count({ where });
   }

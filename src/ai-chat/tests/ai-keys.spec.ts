@@ -54,7 +54,7 @@ describe('AiKeysService', () => {
       updateStatus: vi.fn(async () => undefined),
       remove: vi.fn(async () => undefined),
     };
-    const usage = { resetCounter: vi.fn(async () => undefined) };
+    const usage = { resetCounter: vi.fn(async () => undefined), recordKeyChange: vi.fn(async () => undefined) };
     return { keys: new AiKeysService(repository as unknown as AiKeysRepository, usage as unknown as AiUsageService), repository, usage };
   }
 
@@ -78,6 +78,19 @@ describe('AiKeysService', () => {
     const withoutReset = service();
     await withoutReset.keys.save('openai', 'sk-nueva-llave-000000002', 'admin@xoco.com');
     expect(withoutReset.usage.resetCounter).not.toHaveBeenCalled();
+    // Cada llave guardada queda en el historial (para el Gasto por llave).
+    expect(withReset.usage.recordKeyChange).toHaveBeenCalledWith('openai', '0001', 'admin@xoco.com', true);
+    expect(withoutReset.usage.recordKeyChange).toHaveBeenCalledWith('openai', '0002', 'admin@xoco.com', false);
+  });
+
+  it('quitar la llave del panel abre un tramo nuevo en el historial (vuelve la del servidor)', async () => {
+    const stored = service({ provider: 'claude', last4: '1234' });
+    await stored.keys.remove('claude', 'admin@xoco.com');
+    expect(stored.usage.recordKeyChange).toHaveBeenCalledWith('claude', null, 'admin@xoco.com', false);
+
+    const none = service(null);
+    await none.keys.remove('claude', 'admin@xoco.com');
+    expect(none.usage.recordKeyChange).not.toHaveBeenCalled();
   });
 
   it('guarda cifrada una llave sin crédito, con su aviso', async () => {

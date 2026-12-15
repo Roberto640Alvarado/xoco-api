@@ -23,6 +23,15 @@ export class FindAiUsageQueryDto {
   @IsMongoId()
   userId?: string;
 
+  @ApiPropertyOptional({
+    enum: ['actual', 'todo'],
+    default: 'actual',
+    description: "'actual': de cada IA solo lo gastado desde que se reinició su contador (al cambiar la llave). 'todo': todo el historial, también lo de llaves anteriores.",
+  })
+  @IsOptional()
+  @IsIn(['actual', 'todo'], { message: "alcance debe ser 'actual' o 'todo'." })
+  alcance?: 'actual' | 'todo';
+
   @ApiPropertyOptional({ default: 1 })
   @IsOptional()
   @Type(() => Number)

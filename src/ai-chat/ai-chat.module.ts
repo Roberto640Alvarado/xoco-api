@@ -12,6 +12,7 @@ import { AiUsageService } from './services/ai-usage.service.js';
 import { AiKeysRepository } from './repositories/ai-keys.repository.js';
 import { AiUsageRepository } from './repositories/ai-usage.repository.js';
 import { AiUsageResetsRepository } from './repositories/ai-usage-resets.repository.js';
+import { AiKeyHistoryRepository } from './repositories/ai-key-history.repository.js';
 import { AiConversationsRepository } from './repositories/ai-conversations.repository.js';
 import { AiConversationsService } from './services/ai-conversations.service.js';
 
@@ -20,6 +21,6 @@ import { AiConversationsService } from './services/ai-conversations.service.js';
 @Module({
   imports: [McpModule, UsersModule, WeeklyReportsModule],
   controllers: [AiChatController],
-  providers: [AiChatService, AiChatToolsService, AnthropicProvider, OpenAiProvider, AiKeysService, AiUsageService, AiKeysRepository, AiUsageRepository, AiUsageResetsRepository, AiConversationsRepository, AiConversationsService],
+  providers: [AiChatService, AiChatToolsService, AnthropicProvider, OpenAiProvider, AiKeysService, AiUsageService, AiKeysRepository, AiUsageRepository, AiUsageResetsRepository, AiKeyHistoryRepository, AiConversationsRepository, AiConversationsService],
 })
 export class AiChatModule {}

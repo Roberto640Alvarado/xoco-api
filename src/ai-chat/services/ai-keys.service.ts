@@ -107,6 +107,7 @@ export class AiKeysService {
       updatedByEmail: email,
     });
     this.cache.delete(provider);
+    await this.usageService.recordKeyChange(provider, lastFour(key), email, resetUsage);
     if (resetUsage) await this.usageService.resetCounter(provider, email);
     return { check, keys: await this.list() };
   }
@@ -123,9 +124,12 @@ export class AiKeysService {
     return { check, keys: await this.list() };
   }
 
-  async remove(provider: AiProviderKey): Promise<AiKeyDoc[]> {
+  async remove(provider: AiProviderKey, email: string): Promise<AiKeyDoc[]> {
     definition(provider);
+    const stored = await this.repository.findByProvider(provider);
     await this.repository.remove(provider);
+    // Desde ahora se usa la llave del servidor: otro tramo en el historial de Gasto.
+    if (stored) await this.usageService.recordKeyChange(provider, null, email, false);
     this.cache.delete(provider);
     return this.list();
   }

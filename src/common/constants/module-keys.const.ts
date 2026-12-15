@@ -36,6 +36,7 @@ export const MODULE_KEYS = [
   'dashboard.inventario-solicitudes',
   'dashboard.pizarra-semanal',
   'dashboard.informe-semanal',
+  'dashboard.listas-chequeo',
 ] as const;
 
 export type ModuleKey = (typeof MODULE_KEYS)[number];
@@ -101,4 +102,7 @@ export const MODULE_KEY_CEILING: Record<ModuleKey, Role[]> = {
   // Informe semanal: lo que la tienda recibe — solo los informes PUBLICADOS
   // de su propia tienda (el servidor fuerza user.posConfigId).
   'dashboard.informe-semanal': [Role.VENDEDOR],
+  // Listas de chequeo diarias: la tienda (Vendedor) marca las de su propia
+  // tienda; Admin y Finanzas ven el cumplimiento y editan las plantillas.
+  'dashboard.listas-chequeo': [Role.SUPER_ADMIN, Role.FINANZAS, Role.VENDEDOR],
 };

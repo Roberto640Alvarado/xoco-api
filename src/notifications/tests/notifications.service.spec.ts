@@ -6,6 +6,7 @@ import type { InventoryMovementsService } from '../../inventory/services/invento
 import type { OdooService } from '../../odoo/services/odoo.service.js';
 import type { WeeklyReportsService } from '../../weekly-reports/services/weekly-reports.service.js';
 import type { PermissionsService } from '../../permissions/services/permissions.service.js';
+import type { StoreChecklistsService } from '../../store-checklists/services/store-checklists.service.js';
 import type { NotificationReadsRepository } from '../repositories/notification-reads.repository.js';
 import type { AuthenticatedUser } from '../../common/interfaces/jwt-payload.interface.js';
 
@@ -36,7 +37,15 @@ const movement = (over: Record<string, unknown>) => ({
   ...over,
 });
 
-function setup(requests: unknown[], movements: unknown[], weeklyReports: unknown[] = [], readIds: string[] = [], checks: unknown[] = [], boardEnabled = true) {
+function setup(
+  requests: unknown[],
+  movements: unknown[],
+  weeklyReports: unknown[] = [],
+  readIds: string[] = [],
+  checks: unknown[] = [],
+  boardEnabled = true,
+  storeChecklists: { reminders?: unknown[]; noNotices?: unknown[]; enabled?: boolean } = {},
+) {
   const reads = {
     findReadIds: vi.fn(async () => new Set(readIds)),
     markRead: vi.fn(async () => undefined),
@@ -48,7 +57,13 @@ function setup(requests: unknown[], movements: unknown[], weeklyReports: unknown
     { findPosConfigs: vi.fn(async () => [{ id: 1, name: 'CENTRIKA' }]) } as unknown as OdooService,
     { recentForNotification: vi.fn(async () => weeklyReports), recentChecksForNotification: vi.fn(async () => checks) } as unknown as WeeklyReportsService,
     reads as unknown as NotificationReadsRepository,
-    { isEnabledForRole: vi.fn(async () => boardEnabled) } as unknown as PermissionsService,
+    {
+      isEnabledForRole: vi.fn(async (_role: Role, moduleKey: string) => (moduleKey === 'dashboard.listas-chequeo' ? (storeChecklists.enabled ?? true) : boardEnabled)),
+    } as unknown as PermissionsService,
+    {
+      remindersFor: vi.fn(async () => storeChecklists.reminders ?? []),
+      noNoticesFor: vi.fn(async () => storeChecklists.noNotices ?? []),
+    } as unknown as StoreChecklistsService,
   );
   return Object.assign(service, { readsMock: reads });
 }
@@ -145,5 +160,65 @@ describe('NotificationsService', () => {
     // Sin permiso a la Pizarra no le llega (el link no le abriría).
     const noBoard = setup([], [], [], [], [check], false);
     expect((await noBoard.find({ role: Role.FINANZAS } as AuthenticatedUser)).items).toEqual([]);
+  });
+
+  describe('listas de chequeo', () => {
+    const reminder = (over: Record<string, unknown> = {}) => ({
+      date: '2026-12-14',
+      key: 'administrador-mediodia',
+      level: 'ADMINISTRADOR',
+      label: 'Mediodía',
+      startTime: '12:00',
+      endTime: '14:00',
+      phase: 'proximo',
+      pending: 10,
+      total: 10,
+      ...over,
+    });
+
+    it('Tienda: avisa que se acerca el bloque y, al empezar, cuánto falta; cada fase es otra notificación', async () => {
+      const service = setup([], [], [], [], [], true, { reminders: [reminder(), reminder({ key: 'administrador-manana', label: 'Mañana', startTime: '10:00', endTime: '12:00', phase: 'en-curso', pending: 3, total: 11 })] });
+      const { items } = await service.find({ role: Role.VENDEDOR, posConfigId: 1 } as AuthenticatedUser);
+      expect(items).toEqual([
+        expect.objectContaining({
+          id: 'chequeo-2026-12-14-administrador-mediodia-proximo',
+          kind: 'chequeo',
+          tone: 'warning',
+          title: 'Se acerca el chequeo de Mediodía',
+          description: 'Administrador · empieza a las 12:00 p. m. · 10 actividades',
+          at: new Date('2026-12-14T17:45:00Z'),
+          href: '/dashboard/listas-chequeo/administrador#bloque-administrador-mediodia',
+        }),
+        expect.objectContaining({
+          id: 'chequeo-2026-12-14-administrador-manana-en-curso',
+          title: 'Es hora del chequeo de Mañana',
+          description: 'Administrador · 10:00 a. m. a 12:00 p. m. · faltan 3 de 11',
+          at: new Date('2026-12-14T16:00:00Z'),
+        }),
+      ]);
+    });
+
+    it('Admin/Finanzas: cada actividad marcada "No", con la nota y el link al día de esa tienda', async () => {
+      const at = new Date('2026-12-14T18:20:00Z');
+      const service = setup([], [], [], [], [], true, {
+        noNotices: [
+          { id: 'x1', posConfigId: 2, storeName: 'San Benito', date: '2026-12-14', level: 'ADMINISTRADOR', blockLabel: 'Mediodía', itemTitle: 'Verificar la calidad de la bebida', note: 'La leche llegó cortada.', byEmail: 'sb@xoco.com', byName: 'Ana', at },
+        ],
+      });
+      const { items } = await service.find({ role: Role.FINANZAS } as AuthenticatedUser);
+      expect(items[0]).toMatchObject({
+        id: `chequeo-no-x1-${at.getTime()}`,
+        kind: 'chequeo',
+        tone: 'danger',
+        title: 'San Benito: no se pudo «Verificar la calidad de la bebida»',
+        description: 'La leche llegó cortada. · Administrador · Mediodía · 14 dic · marcó Ana',
+        href: '/dashboard/listas-chequeo/administrador?tienda=2&fecha=2026-12-14',
+      });
+    });
+
+    it('sin el módulo habilitado para el rol no llega nada', async () => {
+      const service = setup([], [], [], [], [], true, { reminders: [reminder()], enabled: false });
+      expect((await service.find({ role: Role.VENDEDOR, posConfigId: 1 } as AuthenticatedUser)).items).toEqual([]);
+    });
   });
 });

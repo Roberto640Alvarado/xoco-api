@@ -534,6 +534,23 @@ model AiProviderKey {
   @@map("ai_provider_keys")
 }
 
+// Historial de llaves de IA: una fila cada vez que el Super admin guarda o
+// quita la llave de un proveedor. Sirve para repartir el Gasto por llave
+// (cada llave cuenta desde que se guardó hasta que se cambió). last4 null =
+// se quitó la llave del panel y se volvió a la del servidor.
+model AiKeyHistory {
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  // 'claude' | 'openai'
+  provider     String
+  last4        String?
+  savedAt      DateTime @default(now())
+  savedByEmail String
+  resetUsage   Boolean  @default(false)
+
+  @@index([provider, savedAt])
+  @@map("ai_key_history")
+}
+
 // Reinicio del contador de Gasto por proveedor: al cambiar una llave, el
 // Super admin puede pedir que el Gasto de esa IA empiece de cero desde ese
 // momento. No se borra nada de ai_usage_logs; el resumen de Gasto solo
@@ -761,3 +778,61 @@ model ApiKey {
 
   @@map("api_keys")
 }
+
+// Listas de chequeo diarias de las tiendas (hojas "servicio" y "administrador"
+// del Excel de operaciones). Cada nivel tiene sus bloques (Apertura, Cierre,
+// o bloques por horario) con sus actividades; la tienda las marca cada día.
+enum StoreChecklistLevel {
+  SERVICIO
+  ADMINISTRADOR
+}
+
+enum StoreChecklistStatus {
+  HECHO
+  NO
+}
+
+// Plantilla de un bloque: la editan Super admin y Finanzas. `items` es la lista
+// de actividades [{ id, title, minutes }]; el id se conserva al editar para que
+// lo marcado no se pierda. startTime/endTime ("HH:mm", hora de El Salvador) son
+// opcionales: con hora, la campana avisa a la tienda cuando se acerca el bloque.
+model StoreChecklistBlock {
+  id             String              @id @default(auto()) @map("_id") @db.ObjectId
+  key            String              @unique
+  level          StoreChecklistLevel
+  label          String
+  startTime      String?
+  endTime        String?
+  order          Int
+  items          Json
+  updatedByEmail String?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  @@map("store_checklist_blocks")
+}
+
+// Lo que la tienda marcó un día: una fila por actividad. Guarda el título y el
+// bloque tal como estaban, para que el historial no cambie si se edita la
+// plantilla. `date` es el día local de la tienda ("YYYY-MM-DD").
+model StoreChecklistMark {
+  id          String               @id @default(auto()) @map("_id") @db.ObjectId
+  posConfigId Int
+  date        String
+  blockKey    String
+  blockLabel  String
+  level       StoreChecklistLevel
+  itemId      String
+  itemTitle   String
+  status      StoreChecklistStatus
+  note        String?
+  byEmail     String
+  byName      String?
+  at          DateTime             @default(now())
+
+  @@unique([posConfigId, date, blockKey, itemId])
+  @@index([date])
+  @@index([status, at])
+  @@map("store_checklist_marks")
+}
+

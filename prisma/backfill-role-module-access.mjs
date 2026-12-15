@@ -66,6 +66,7 @@ const MODULE_ROLE_CEILING = [
   // tienda) — ver module-keys.const.ts.
   { moduleKey: 'dashboard.pizarra-semanal', roles: [Role.SUPER_ADMIN, Role.FINANZAS] },
   { moduleKey: 'dashboard.informe-semanal', roles: [Role.VENDEDOR] },
+  { moduleKey: 'dashboard.listas-chequeo', roles: [Role.SUPER_ADMIN, Role.FINANZAS, Role.VENDEDOR] },
 ];
 
 async function main() {
