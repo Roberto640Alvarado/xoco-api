@@ -11,6 +11,8 @@ export interface TodayHourDoc {
   orders: number;
   /** Lo vendido en esa misma hora el mismo día de la semana pasada. */
   lastWeekTotal: number;
+  /** Órdenes (visitas) en esa misma hora el mismo día de la semana pasada. */
+  lastWeekOrders: number;
 }
 
 export interface TodayStoreDoc {
@@ -25,6 +27,12 @@ export interface TodayStoreDoc {
   changePct: number | null;
   lastOrderTime: string | null;
   bestHour: number | null;
+  /** Órdenes (visitas) de la semana pasada hasta esta misma hora. */
+  lastWeekOrdersToNow: number;
+  /** Variación de visitas contra la semana pasada a esta hora, en % (null si fue 0). */
+  ordersChangePct: number | null;
+  /** Hora con más órdenes hoy (visitas). */
+  busiestHour: number | null;
   byHour: TodayHourDoc[];
 }
 
@@ -40,7 +48,7 @@ export interface TodaySalesDoc {
 const round = (value: number) => Math.round(value * 100) / 100;
 
 function emptyHours(): TodayHourDoc[] {
-  return Array.from({ length: 24 }, (_, hour) => ({ hour, total: 0, orders: 0, lastWeekTotal: 0 }));
+  return Array.from({ length: 24 }, (_, hour) => ({ hour, total: 0, orders: 0, lastWeekTotal: 0, lastWeekOrders: 0 }));
 }
 
 function summarize(today: OdooPosOrder[], lastWeek: OdooPosOrder[], now: string): Omit<TodayStoreDoc, 'posConfigId' | 'storeName'> {
@@ -56,12 +64,19 @@ function summarize(today: OdooPosOrder[], lastWeek: OdooPosOrder[], now: string)
     if (!lastOrderTime || time > lastOrderTime) lastOrderTime = time;
   }
   let lastWeekToNow = 0;
+  let lastWeekOrdersToNow = 0;
   for (const order of lastWeek) {
     const time = toStoreTime(order.date_order);
-    byHour[Number(time.slice(0, 2))].lastWeekTotal += order.amount_total;
-    if (time <= now) lastWeekToNow += order.amount_total;
+    const slot = byHour[Number(time.slice(0, 2))];
+    slot.lastWeekTotal += order.amount_total;
+    slot.lastWeekOrders += 1;
+    if (time <= now) {
+      lastWeekToNow += order.amount_total;
+      lastWeekOrdersToNow += 1;
+    }
   }
   const best = byHour.reduce<TodayHourDoc | null>((top, slot) => (slot.total > 0 && (!top || slot.total > top.total) ? slot : top), null);
+  const busiest = byHour.reduce<TodayHourDoc | null>((top, slot) => (slot.orders > 0 && (!top || slot.orders > top.orders) ? slot : top), null);
   return {
     total: round(total),
     orders: today.length,
@@ -70,6 +85,9 @@ function summarize(today: OdooPosOrder[], lastWeek: OdooPosOrder[], now: string)
     changePct: lastWeekToNow > 0 ? round(((total - lastWeekToNow) / lastWeekToNow) * 100) : null,
     lastOrderTime,
     bestHour: best?.hour ?? null,
+    lastWeekOrdersToNow,
+    ordersChangePct: lastWeekOrdersToNow > 0 ? round(((today.length - lastWeekOrdersToNow) / lastWeekOrdersToNow) * 100) : null,
+    busiestHour: busiest?.hour ?? null,
     byHour: byHour.map((slot) => ({ ...slot, total: round(slot.total), lastWeekTotal: round(slot.lastWeekTotal) })),
   };
 }

@@ -29,7 +29,8 @@ describe('TodaySalesService', () => {
     expect(result).toMatchObject({ date: '2026-11-01', lastWeekDate: '2026-10-25', asOf: '14:30' });
     const centrika = result.stores[0];
     expect(centrika).toMatchObject({ storeName: 'CENTRIKA', total: 40, orders: 2, averageTicket: 20, lastWeekToNow: 20, changePct: 100, lastOrderTime: '14:05', bestHour: 14 });
-    expect(centrika.byHour[9]).toMatchObject({ total: 10, orders: 1, lastWeekTotal: 20 });
+    expect(centrika.byHour[9]).toMatchObject({ total: 10, orders: 1, lastWeekTotal: 20, lastWeekOrders: 1 });
+    expect(centrika).toMatchObject({ lastWeekOrdersToNow: 1, ordersChangePct: 100, busiestHour: 9 });
     expect(centrika.byHour[17].lastWeekTotal).toBe(100);
     expect(result.totals).toMatchObject({ total: 45, orders: 3 });
   });
