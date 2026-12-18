@@ -15,3 +15,14 @@ Agregar en Inicio una sección "Visitas de hoy" junto a "Ventas de hoy".
 
 ## Resultado final
 Inicio muestra Ventas de hoy y debajo Visitas de hoy (visita = orden de caja, igual que la pantalla Visitas).
+
+## Ajuste
+Ventas de hoy y Visitas de hoy van cada una dentro de su propio contenedor (borde, fondo gris suave y esquinas amplias) para que se lean como dos bloques separados.
+
+## Ajuste: elegir contra qué comparar
+- xoco-api: `GET /sales/today?compare=semana|ayer|mes|anio` (enum `TodayCompare`, por defecto semana). Mes = mismo número de día del mes anterior (o su último día); año = misma fecha del año pasado (29 feb → 28 feb). La respuesta agrega `compare` y `compareDate`; los campos `lastWeek*` traen ese día. El endpoint también acepta el permiso `dashboard.visitas` (antes solo `dashboard.resumen`). Test de `compareDateFor`.
+- xoco-app: selector "vs semana pasada / ayer / mes anterior / año pasado" en el encabezado de Ventas de hoy y de Visitas de hoy (cada uno el suyo). Textos, leyendas, tooltips y tarjetas usan la comparación elegida (`CompareContext` + `compareText`).
+
+## Ajuste: filtro de comparación mejorado y día personalizado
+- xoco-api: `compare=fecha` + `compareDate=YYYY-MM-DD` (anterior a hoy; si no, 400 "Elige un día anterior a hoy para comparar."). Tests.
+- xoco-app: `CompareFilter` (popover) reemplaza el select: botón "vs Semana pasada · vie, 11 dic"; lista con la fecha real debajo de cada opción; "Otro día…" abre un calendario (hasta ayer). `lib/today-compare.ts` replica las reglas de fecha de la API para mostrar las fechas antes de pedir datos.

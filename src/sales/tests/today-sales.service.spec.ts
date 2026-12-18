@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { TodaySalesService } from '../services/today-sales.service.js';
+import { TodaySalesService, compareDateFor } from '../services/today-sales.service.js';
+import { TodayCompare } from '../enums/today-compare.enum.js';
 import type { OdooService } from '../../odoo/services/odoo.service.js';
 
 const order = (id: number, store: number, utc: string, amount: number) => ({ id, config_id: [store, `T${store}`], date_order: utc, amount_total: amount, amount_tax: 0 });
@@ -33,5 +34,19 @@ describe('TodaySalesService', () => {
     expect(centrika).toMatchObject({ lastWeekOrdersToNow: 1, ordersChangePct: 100, busiestHour: 9 });
     expect(centrika.byHour[17].lastWeekTotal).toBe(100);
     expect(result.totals).toMatchObject({ total: 45, orders: 3 });
+  });
+
+  it('calcula el día de comparación', () => {
+    expect(compareDateFor('2026-12-18', TodayCompare.SEMANA)).toBe('2026-12-11');
+    expect(compareDateFor('2026-12-18', TodayCompare.AYER)).toBe('2026-12-17');
+    expect(compareDateFor('2026-01-01', TodayCompare.AYER)).toBe('2025-12-31');
+    expect(compareDateFor('2026-12-18', TodayCompare.MES)).toBe('2026-11-18');
+    expect(compareDateFor('2026-03-31', TodayCompare.MES)).toBe('2026-02-28');
+    expect(compareDateFor('2026-01-15', TodayCompare.MES)).toBe('2025-12-15');
+    expect(compareDateFor('2026-12-18', TodayCompare.ANIO)).toBe('2025-12-18');
+    expect(compareDateFor('2028-02-29', TodayCompare.ANIO)).toBe('2027-02-28');
+    expect(compareDateFor('2026-12-18', TodayCompare.FECHA, '2026-12-01')).toBe('2026-12-01');
+    expect(() => compareDateFor('2026-12-18', TodayCompare.FECHA, '2026-12-18')).toThrow('anterior a hoy');
+    expect(() => compareDateFor('2026-12-18', TodayCompare.FECHA)).toThrow('anterior a hoy');
   });
 });

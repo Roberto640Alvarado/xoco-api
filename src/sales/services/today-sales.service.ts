@@ -1,9 +1,10 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { OdooService } from '../../odoo/services/odoo.service.js';
 import type { OdooPosOrder } from '../../odoo/types/odoo-entities.types.js';
 import { fetchAllOdooPages } from '../../common/utils/odoo-pagination.util.js';
 import { shiftDate, toStoreDate, toStoreTime, todayStoreDate } from '../../common/utils/store-date.util.js';
 import { buildPosOrdersDomain } from '../builders/pos-order-domain.builder.js';
+import { TodayCompare } from '../enums/today-compare.enum.js';
 
 export interface TodayHourDoc {
   hour: number;
@@ -38,11 +39,42 @@ export interface TodayStoreDoc {
 
 export interface TodaySalesDoc {
   date: string;
+  /** Contra qué se compara (ver TodayCompare). Los campos "lastWeek*" traen los datos de ese día. */
+  compare: TodayCompare;
+  /** El día con que se compara (YYYY-MM-DD). */
+  compareDate: string;
+  /** Igual que compareDate; se mantiene por compatibilidad. */
   lastWeekDate: string;
   /** Hora local de El Salvador en que se calculó ("14:35"). */
   asOf: string;
   totals: Omit<TodayStoreDoc, 'posConfigId' | 'storeName'>;
   stores: TodayStoreDoc[];
+}
+
+function daysInMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+/** El día contra el que se compara hoy, según la opción elegida (`custom` para TodayCompare.FECHA). */
+export function compareDateFor(date: string, compare: TodayCompare, custom?: string): string {
+  const [year, month, day] = date.split('-').map(Number);
+  const pad = (value: number) => String(value).padStart(2, '0');
+  switch (compare) {
+    case TodayCompare.AYER:
+      return shiftDate(date, -1);
+    case TodayCompare.MES: {
+      const prevYear = month === 1 ? year - 1 : year;
+      const prevMonth = month === 1 ? 12 : month - 1;
+      return `${prevYear}-${pad(prevMonth)}-${pad(Math.min(day, daysInMonth(prevYear, prevMonth)))}`;
+    }
+    case TodayCompare.FECHA:
+      if (!custom || custom >= date) throw new BadRequestException('Elige un día anterior a hoy para comparar.');
+      return custom;
+    case TodayCompare.ANIO:
+      return `${year - 1}-${pad(month)}-${pad(Math.min(day, daysInMonth(year - 1, month)))}`;
+    default:
+      return shiftDate(date, -7);
+  }
 }
 
 const round = (value: number) => Math.round(value * 100) / 100;
@@ -93,7 +125,8 @@ function summarize(today: OdooPosOrder[], lastWeek: OdooPosOrder[], now: string)
 }
 
 // "Ventas de hoy" del Inicio: lo que va del día por tienda y por hora, contra
-// el mismo día de la semana pasada hasta la misma hora. Venta de caja (POS),
+// otro día hasta la misma hora (por defecto, el mismo día de la semana pasada;
+// también ayer, el mismo día del mes anterior o del año pasado — TodayCompare). Venta de caja (POS),
 // sin canceladas — la misma fuente que el Resumen.
 @Injectable()
 export class TodaySalesService {
@@ -101,9 +134,9 @@ export class TodaySalesService {
 
   constructor(private readonly odooService: OdooService) {}
 
-  async findToday(posConfigId?: number): Promise<TodaySalesDoc> {
+  async findToday(posConfigId?: number, compare: TodayCompare = TodayCompare.SEMANA, customDate?: string): Promise<TodaySalesDoc> {
     const date = todayStoreDate();
-    const lastWeekDate = shiftDate(date, -7);
+    const lastWeekDate = compareDateFor(date, compare, customDate);
     const now = toStoreTime(new Date().toISOString().slice(0, 19).replace('T', ' '));
 
     const fetchDay = (day: string) =>
@@ -129,6 +162,8 @@ export class TodaySalesService {
 
     return {
       date,
+      compare,
+      compareDate: lastWeekDate,
       lastWeekDate,
       asOf: now,
       totals: summarize(

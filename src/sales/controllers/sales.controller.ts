@@ -124,14 +124,14 @@ export class SalesController {
   }
 
   @Roles(Role.SUPER_ADMIN, Role.FINANZAS, Role.VENDEDOR)
-  @RequiresModule('dashboard.resumen')
+  @RequiresModule('dashboard.resumen', 'dashboard.visitas')
   @Get('today')
   @ApiOperation({
-    summary: 'Ventas de hoy (Inicio): lo que va del día por tienda y por hora, contra el mismo día de la semana pasada a la misma hora.',
+    summary: 'Ventas y visitas de hoy (Inicio): lo que va del día por tienda y por hora, contra otro día a la misma hora (semana pasada, ayer, mes anterior, año pasado o un día elegido).',
     description: 'Venta de caja (POS), sin canceladas, en hora de El Salvador. El Vendedor solo ve su tienda.',
   })
   findToday(@Query() query: FindTodaySalesQueryDto, @User() user: AuthenticatedUser) {
-    return this.todaySalesService.findToday(scopedPosConfigId(user, query.posConfigId));
+    return this.todaySalesService.findToday(scopedPosConfigId(user, query.posConfigId), query.compare, query.compareDate);
   }
 
   @Roles(Role.SUPER_ADMIN, Role.FINANZAS, Role.VENDEDOR)
