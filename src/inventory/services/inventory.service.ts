@@ -12,6 +12,8 @@ import { InventoryItemDoc, InventorySavedItemDoc } from '../doc/inventory.doc.js
 import { InventoryMovementType, StoreInventoryItem, StoreInventoryMovement } from '../../generated/prisma/index.js';
 import { RecipesService } from '../../recipes/services/recipes.service.js';
 import { RecipeMap, expandSale } from '../../recipes/utils/expand-recipes.util.js';
+import { ComboBoxesService } from '../../odoo/services/combo-boxes.service.js';
+import { expandBoxFlavors } from '../../common/utils/combo-boxes.util.js';
 
 // Una línea vendida en Odoo desde cierta fecha — ver findUnitsSoldSince.
 interface SoldLine {
@@ -66,6 +68,7 @@ export class InventoryService {
     private readonly inventoryMovementsRepository: InventoryMovementsRepository,
     private readonly odooService: OdooService,
     private readonly recipesService: RecipesService,
+    private readonly comboBoxes: ComboBoxesService,
   ) {}
 
   // Todo lo vendido (pos.order.line, vía sus pos.order de esta tienda)
@@ -77,7 +80,9 @@ export class InventoryService {
   // findItemsForStore filtra por producto en memoria contra el propio
   // `updatedAt` de cada uno, en vez de pedir esto producto por producto.
   // Las ventas de productos con receta salen ya como consumo de sus
-  // ingredientes (ver RecipesService / expandSale).
+  // ingredientes (ver RecipesService / expandSale), y una caja de bombones
+  // descuenta la caja y cada sabor escogido × cajas (ver ComboBoxesService),
+  // igual que el movimiento de inventario de Odoo.
   private async findUnitsSoldSince(posConfigId: number, sinceDate: Date, recipes: RecipeMap): Promise<SoldLine[]> {
     const orders = await fetchAllOdooPages(
       (options) => this.odooService.findPosOrders(options),
@@ -99,12 +104,18 @@ export class InventoryService {
       this.logger,
     );
 
+    const flavors = await this.comboBoxes.flavorsFor(lines);
     const soldLines: SoldLine[] = [];
     for (const line of lines) {
       if (!line.product_id || !line.order_id) continue;
       const dateOrder = dateOrderByOrderId.get(line.order_id[0]) ?? '';
       for (const sale of expandSale(line.product_id[0], line.qty, recipes)) {
         soldLines.push({ productId: sale.productId, qty: sale.quantity, dateOrder });
+      }
+      for (const flavor of expandBoxFlavors(line, line.qty, flavors)) {
+        for (const sale of expandSale(flavor.productId, flavor.quantity, recipes)) {
+          soldLines.push({ productId: sale.productId, qty: sale.quantity, dateOrder });
+        }
       }
     }
     return soldLines;

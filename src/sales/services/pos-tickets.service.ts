@@ -1,7 +1,9 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { OdooService } from '../../odoo/services/odoo.service.js';
 import { OdooMany2One } from '../../odoo/types/odoo-common.types.js';
-import { OdooPosOrder, OdooPosOrderLine, OdooPosPaymentGroup } from '../../odoo/types/odoo-entities.types.js';
+import { OdooComboProduct, OdooPosOrder, OdooPosOrderLine, OdooPosPaymentGroup } from '../../odoo/types/odoo-entities.types.js';
+import { ComboBoxesService } from '../../odoo/services/combo-boxes.service.js';
+import { boxContents } from '../../common/utils/combo-boxes.util.js';
 import { fetchAllOdooPages } from '../../common/utils/odoo-pagination.util.js';
 import { roundMoney } from '../../common/utils/money.util.js';
 import { isWeightUom, weightKgFactor } from '../../common/utils/product-uom.util.js';
@@ -70,7 +72,10 @@ function toTip(lines: OdooPosOrderLine[]): PosTicketTipDoc | null {
 export class PosTicketsService {
   private readonly logger = new Logger(PosTicketsService.name);
 
-  constructor(private readonly odooService: OdooService) {}
+  constructor(
+    private readonly odooService: OdooService,
+    private readonly comboBoxes: ComboBoxesService,
+  ) {}
 
   private buildDomain(query: FindPosTicketsQueryDto): unknown[] {
     const dateTo = query.dateTo ?? query.dateFrom;
@@ -123,7 +128,7 @@ export class PosTicketsService {
     };
   }
 
-  private toLine(line: OdooPosOrderLine): PosTicketLineDoc {
+  private toLine(line: OdooPosOrderLine, comboRecords: Map<number, OdooComboProduct>): PosTicketLineDoc {
     const kgFactor = weightKgFactor(line.product_uom_id);
     return {
       id: line.id,
@@ -139,6 +144,7 @@ export class PosTicketsService {
       discount: line.discount ?? 0,
       subtotal: roundMoney(line.price_subtotal),
       total: roundMoney(line.price_subtotal_incl),
+      boxItems: line.is_combo_product ? boxContents(line, line.qty, comboRecords) : null,
     };
   }
 
@@ -225,13 +231,16 @@ export class PosTicketsService {
       }))
       .sort((a, b) => b.amount - a.amount);
 
+    // Cajas de bombones: los sabores escogidos van debajo de la caja.
+    const comboRecords = await this.comboBoxes.recordsFor(lines);
+
     return {
       ...this.toSummary(
         order,
         lines,
         payments.map((payment) => payment.paymentMethodName),
       ),
-      lines: lines.sort((a, b) => a.id - b.id).map((line) => this.toLine(line)),
+      lines: lines.sort((a, b) => a.id - b.id).map((line) => this.toLine(line, comboRecords)),
       payments,
     };
   }

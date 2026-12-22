@@ -116,6 +116,10 @@ export class OdooService {
     return this.run((credentials) => this.odooRepository.findPosOrderLines(credentials, options));
   }
 
+  findComboProducts(options?: OdooSearchReadOptions) {
+    return this.run((credentials) => this.odooRepository.findComboProducts(credentials, options));
+  }
+
   findPosPaymentMethods(options?: OdooSearchReadOptions) {
     return this.run((credentials) => this.odooRepository.findPosPaymentMethods(credentials, options));
   }

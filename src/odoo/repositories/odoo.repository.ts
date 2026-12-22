@@ -14,6 +14,7 @@ import {
   OdooPosOrderGroup,
   OdooPosOrder,
   OdooPosOrderLine,
+  OdooComboProduct,
   OdooPosPaymentGroup,
   OdooPosPaymentMethod,
   OdooPosSession,
@@ -327,11 +328,23 @@ export class OdooRepository {
           'full_product_name',
           'create_date',
           'write_date',
+          'is_combo_product',
+          'qty_combo_dict',
         ],
         limit: 100,
         ...kwargs,
       },
     );
+  }
+
+  /** Sabores de las cajas de bombones (combo.products) con su producto real. */
+  findComboProducts(credentials: OdooCredentials, options?: OdooSearchReadOptions) {
+    const { args, kwargs } = this.toSearchReadArgs(options);
+    return this.executeKw<OdooComboProduct[]>(credentials, 'combo.products', 'search_read', args, {
+      fields: ['id', 'name', 'product_id', 'manage_inventory'],
+      limit: 500,
+      ...kwargs,
+    });
   }
 
   findPosPaymentMethods(credentials: OdooCredentials, options?: OdooSearchReadOptions) {

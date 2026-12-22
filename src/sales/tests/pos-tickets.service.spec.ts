@@ -4,6 +4,10 @@ import { PosTicketsService } from '../services/pos-tickets.service.js';
 import { PosTicketSort } from '../enums/pos-ticket-sort.enum.js';
 import { createOdooServiceMock, domainOfCall } from './mocks/odoo.service.mock.js';
 import type { OdooPosOrder, OdooPosOrderLine } from '../../odoo/types/odoo-entities.types.js';
+import type { ComboBoxesService } from '../../odoo/services/combo-boxes.service.js';
+
+// Sin cajas de bombones en estos tickets.
+const NO_COMBOS = { recordsFor: async () => new Map() } as unknown as ComboBoxesService;
 
 const RAMBLAS_ID = 3;
 
@@ -66,7 +70,7 @@ describe('PosTicketsService', () => {
           { __count: 1, pos_order_id: [1, 'Ramblas/1'], payment_method_id: [2, 'Tarjeta'], amount: 5 },
         ],
       });
-      const service = new PosTicketsService(odoo.service);
+      const service = new PosTicketsService(odoo.service, NO_COMBOS);
 
       const result = await service.findTickets({ ...BASE_QUERY, posConfigId: RAMBLAS_ID, search: 'ana' });
 
@@ -98,7 +102,7 @@ describe('PosTicketsService', () => {
           lineOf(12, 2, [101, 'Tipo Mocha'], 1, 2),
         ],
       });
-      const result = await new PosTicketsService(odoo.service).findTickets(BASE_QUERY);
+      const result = await new PosTicketsService(odoo.service, NO_COMBOS).findTickets(BASE_QUERY);
 
       expect(result.items[0]).toMatchObject({
         lineCount: 2,
@@ -110,7 +114,7 @@ describe('PosTicketsService', () => {
 
     it('no consulta líneas ni pagos si la página viene vacía', async () => {
       const odoo = createOdooServiceMock();
-      const service = new PosTicketsService(odoo.service);
+      const service = new PosTicketsService(odoo.service, NO_COMBOS);
 
       const result = await service.findTickets({ ...BASE_QUERY, sort: PosTicketSort.AMOUNT_DESC, page: 3 });
 
@@ -121,7 +125,7 @@ describe('PosTicketsService', () => {
     });
 
     it('rechaza un rango con la fecha inicial después de la final', async () => {
-      const service = new PosTicketsService(createOdooServiceMock().service);
+      const service = new PosTicketsService(createOdooServiceMock().service, NO_COMBOS);
       await expect(service.findTickets({ ...BASE_QUERY, dateFrom: '2026-10-21' })).rejects.toThrow(
         'La fecha inicial no puede ser posterior a la final.',
       );
@@ -138,7 +142,7 @@ describe('PosTicketsService', () => {
           { __count: 1, payment_method_id: [1, 'Efectivo'], amount: 17 },
         ],
       });
-      const ticket = await new PosTicketsService(odoo.service).findTicket(1);
+      const ticket = await new PosTicketsService(odoo.service, NO_COMBOS).findTicket(1);
 
       expect(ticket.lines.map((line) => line.productName)).toEqual(['Trufa Leche', 'Crocks']);
       expect(ticket.lines[1]).toMatchObject({ isWeight: true, uomName: 'g', quantity: 250, quantityKg: 0.25 });
@@ -147,7 +151,7 @@ describe('PosTicketsService', () => {
     });
 
     it('responde 404 si la orden no existe', async () => {
-      const service = new PosTicketsService(createOdooServiceMock().service);
+      const service = new PosTicketsService(createOdooServiceMock().service, NO_COMBOS);
       await expect(service.findTicket(999)).rejects.toBeInstanceOf(NotFoundException);
     });
   });

@@ -120,6 +120,22 @@ export interface OdooPosOrderLine {
   full_product_name: string;
   create_date: string;
   write_date: string;
+  // Cajas de bombones (módulo de combos del POS): la línea es la caja y
+  // `qty_combo_dict` dice los sabores que se escogieron, por caja
+  // ({ "<id de combo.products>": "<cuántos>" }). Opcionales: los mocks de
+  // tests viejos no los traen.
+  is_combo_product?: boolean;
+  qty_combo_dict?: string | false;
+}
+
+// Un sabor que se puede escoger en una caja de bombones (modelo
+// `combo.products` del módulo de combos del POS): apunta al producto real.
+export interface OdooComboProduct {
+  id: number;
+  name: string;
+  product_id: OdooMany2One;
+  /** Si Odoo descuenta inventario de este sabor al vender la caja. */
+  manage_inventory: boolean;
 }
 
 // Factura de cliente. Solo los campos que hacen falta para atribuirla a

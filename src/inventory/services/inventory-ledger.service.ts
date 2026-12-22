@@ -10,6 +10,8 @@ import { InventoryLedgerEntryDoc, InventoryLedgerEntryType } from '../doc/invent
 import { InventoryMovementType } from '../../generated/prisma/index.js';
 import { RecipesService } from '../../recipes/services/recipes.service.js';
 import { expandSale, soldProductsAffecting, viaLabel } from '../../recipes/utils/expand-recipes.util.js';
+import { ComboBoxesService } from '../../odoo/services/combo-boxes.service.js';
+import { boxContents, describeBox, expandBoxFlavors, toComboFlavorMap } from '../../common/utils/combo-boxes.util.js';
 
 // "2026-10-11 15:04:31" (UTC naive de Odoo) -> Date.
 function fromOdooDateTime(odooDateTime: string): Date {
@@ -30,12 +32,15 @@ export class InventoryLedgerService {
     private readonly inventoryMovementsRepository: InventoryMovementsRepository,
     private readonly odooService: OdooService,
     private readonly recipesService: RecipesService,
+    private readonly comboBoxes: ComboBoxesService,
   ) {}
 
   // Pública: el Kardex (InventoryKardexService) usa las mismas ventas,
   // una línea por producto vendido, con la hora exacta de la orden. Las
   // ventas de un producto con receta (ej. un Americano) salen como consumo
-  // de sus ingredientes (ej. la cápsula), con "Americano ×2 · ticket".
+  // de sus ingredientes (ej. la cápsula), con "Americano ×2 · ticket". Una
+  // caja de bombones sale como la caja y una línea por sabor escogido, con
+  // "6 Unid. ×2 · ticket" (igual que el movimiento de inventario de Odoo).
   async findSales(
     posConfigId: number,
     utcFrom: string,
@@ -46,7 +51,6 @@ export class InventoryLedgerService {
     // Filtrando un producto: también hay que traer las ventas de los
     // productos cuya receta lo usa.
     const soldIds = productId ? soldProductsAffecting(productId, recipes) : null;
-    if (soldIds && soldIds.length === 0) return [];
 
     const orders = await fetchAllOdooPages(
       (options) => this.odooService.findPosOrders(options),
@@ -66,16 +70,40 @@ export class InventoryLedgerService {
       (options) => this.odooService.findPosOrderLines(options),
       [
         ['order_id', 'in', orders.map((order) => order.id)],
-        ...(soldIds ? [['product_id', 'in', soldIds]] : []),
+        // Filtrando un producto: sus ventas (o las de recetas que lo usan) y
+        // todas las cajas de bombones, que pueden llevarlo como sabor.
+        ...(soldIds ? ['|', ['product_id', 'in', soldIds], ['is_combo_product', '=', true]] : []),
       ],
       'InventoryLedgerService.findSales (líneas)',
       this.logger,
     );
 
+    const comboRecords = await this.comboBoxes.recordsFor(lines);
+    const flavors = toComboFlavorMap([...comboRecords.values()]);
     const entries: InventoryLedgerEntryDoc[] = [];
     for (const line of lines) {
       const order = line.order_id ? orderById.get(line.order_id[0]) : undefined;
       if (!order || !line.product_id) continue;
+      const boxLabel = `${line.product_id[1]} ×${line.qty}`;
+      // La fila de la caja dice lo que llevaba cada una (ej. "1 de cada uno: Bayleys, Ron…").
+      const contents = describeBox(boxContents(line, 1, comboRecords));
+      for (const [flavorIndex, flavor] of expandBoxFlavors(line, line.qty, flavors).entries()) {
+        for (const sale of expandSale(flavor.productId, flavor.quantity, recipes)) {
+          if (productId && sale.productId !== productId) continue;
+          entries.push({
+            id: `sale-${line.id}-box${flavorIndex}-${sale.productId}`,
+            occurredAt: fromOdooDateTime(order.date_order),
+            type: InventoryLedgerEntryType.VENTA,
+            direction: 'OUT',
+            productId: sale.productId,
+            productName: sale.productName ?? flavor.productName,
+            quantity: sale.quantity,
+            status: null,
+            detail: `${boxLabel} · ${order.name}`,
+            registeredBy: null,
+          });
+        }
+      }
       for (const sale of expandSale(line.product_id[0], line.qty, recipes)) {
         if (productId && sale.productId !== productId) continue;
         entries.push({
@@ -87,7 +115,7 @@ export class InventoryLedgerService {
           productName: sale.productName ?? line.product_id[1],
           quantity: sale.quantity,
           status: null,
-          detail: sale.via ? `${viaLabel(sale.via)} · ${order.name}` : order.name,
+          detail: sale.via ? `${viaLabel(sale.via)} · ${order.name}` : contents ? `${order.name} · Por caja: ${contents}` : order.name,
           registeredBy: null,
         });
       }

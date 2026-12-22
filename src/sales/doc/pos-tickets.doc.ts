@@ -73,6 +73,12 @@ export interface PosTicketLineDoc {
   discount: number;
   subtotal: number; // sin impuesto
   total: number; // con impuesto
+  /**
+   * Caja de bombones: los sabores que se escogieron, ya multiplicados por las
+   * cajas de la línea (ej. 2 cajas con 1 Ron cada una -> Ron × 2). null si la
+   * línea no es una caja.
+   */
+  boxItems: { productId: number | null; productName: string; quantity: number }[] | null;
 }
 
 export interface PosTicketPaymentDoc {
