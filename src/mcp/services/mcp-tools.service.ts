@@ -52,6 +52,7 @@ Reglas:
 - Las tiendas son pos.config en Odoo (posConfigId en el panel).
 - Los datetimes de Odoo vienen en UTC: el día local ${today} va de "${today} 06:00:00" a las 05:59:59 UTC del día siguiente.
 - Ventas de caja: pos.order (sin state='cancel') y pos.order.line. Facturas: account.move (out_invoice / out_refund).
+- Cajas de bombones ("3 Unidades", "6 Unid.", "15 Unid.", "24 Unid."): en pos.order.line son UNA línea con is_combo_product=true; los sabores NO salen como líneas, van en qty_combo_dict ({id de combo.products: piezas por caja}, multiplicar por qty). Para saber qué bombones salieron usa xoco_kardex o xoco_inventario_tienda, que ya los desglosan.
 - Para muchos registros usa odoo_read_group u odoo_count en vez de traer todo.
 - Montos en dólares (USD). Responde en español.
 - Nada de esto crea, cambia ni borra datos: si piden modificar algo, explica que el conector es solo de consulta y que se hace en el panel.`;
