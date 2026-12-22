@@ -45,6 +45,12 @@ export interface StorePublishResultDoc {
 }
 
 /** Pizarra (Admin/Finanzas): el borrador editable de una tienda y semana. */
+/** Una semana en el historial de una tienda: su resumen y cuántas tareas marcó la tienda. */
+export interface WeeklyReportHistoryItemDoc extends WeeklyReportSummaryDoc {
+  /** Tareas publicadas y cuántas cumplió la tienda; null si el informe no se publicó con tareas. */
+  tasks: { total: number; done: number } | null;
+}
+
 export interface WeeklyReportBoardDoc extends WeeklyReportSummaryDoc {
   /** Solo al publicar o retirar "Todas las tiendas": cómo le fue a cada una. */
   storeResults?: StorePublishResultDoc[];

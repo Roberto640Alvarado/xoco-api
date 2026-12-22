@@ -69,6 +69,7 @@ function setup(repoOverrides: Record<string, unknown> = {}, visible = true, chec
     mark: vi.fn(async () => ({})),
     unmark: vi.fn(async () => undefined),
     findDoneSince: vi.fn(async () => []),
+    findItemIdsByReports: vi.fn(async () => []),
     ...checksOverrides,
   };
   const service = new WeeklyReportsService(
@@ -344,5 +345,22 @@ describe('WeeklyReportsService — informe del Vendedor', () => {
     const { service, repository } = setup();
     await expect(service.getMine(vendedor(1), 'no-es-un-id')).rejects.toBeInstanceOf(NotFoundException);
     expect(repository.findById).not.toHaveBeenCalled();
+  });
+});
+
+describe('WeeklyReportsService — semanas anteriores', () => {
+  it('cuenta solo las tareas publicadas que la tienda marcó', async () => {
+    const items = [
+      { ...report({ weekEnd: '2026-12-11' }), publishedChecklist: [{ id: 'a', title: 'A', description: '' }, { id: 'b', title: 'B', description: '' }] },
+      { ...report({ id: '507f1f77bcf86cd799439022', weekEnd: '2026-12-04' }), publishedChecklist: null },
+    ];
+    const { service } = setup(
+      { listForStore: vi.fn(async () => ({ items, total: 2 })) },
+      true,
+      { findItemIdsByReports: vi.fn(async () => [{ reportId: items[0].id, itemId: 'a' }, { reportId: items[0].id, itemId: 'quitada' }]) },
+    );
+    const page = await service.storeHistory(1, { page: 1, limit: 12, sort: 'recent' } as never);
+    expect(page.items[0]).toMatchObject({ weekEnd: '2026-12-11', storeName: 'CENTRIKA', tasks: { total: 2, done: 1 } });
+    expect(page.items[1].tasks).toBeNull();
   });
 });

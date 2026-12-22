@@ -34,6 +34,12 @@ export class WeeklyChecklistChecksRepository {
     await this.prisma.weeklyChecklistCheck.deleteMany({ where: { reportId, itemId } });
   }
 
+  /** Tareas cumplidas de varios informes (solo informe y tarea), para contar el avance en el historial. */
+  findItemIdsByReports(reportIds: string[]): Promise<Pick<WeeklyChecklistCheck, 'reportId' | 'itemId'>[]> {
+    if (reportIds.length === 0) return Promise.resolve([]);
+    return this.prisma.weeklyChecklistCheck.findMany({ where: { reportId: { in: reportIds } }, select: { reportId: true, itemId: true } });
+  }
+
   /** Lo cumplido desde `since`, lo más reciente primero (para la campana de Admin/Finanzas). */
   findDoneSince(since: Date, take: number): Promise<WeeklyChecklistCheck[]> {
     return this.prisma.weeklyChecklistCheck.findMany({ where: { doneAt: { gte: since } }, orderBy: { doneAt: 'desc' }, take });

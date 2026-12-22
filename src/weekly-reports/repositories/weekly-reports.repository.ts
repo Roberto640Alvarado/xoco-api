@@ -114,7 +114,7 @@ export class WeeklyReportsRepository {
         orderBy: { weekEnd: order },
         skip: (page - 1) * limit,
         take: limit,
-        select: { id: true, posConfigId: true, weekEnd: true, version: true, publishedVersion: true, publishedAt: true, updatedAt: true, updatedByEmail: true },
+        select: { id: true, posConfigId: true, weekEnd: true, version: true, publishedVersion: true, publishedAt: true, updatedAt: true, updatedByEmail: true, publishedChecklist: true },
       }),
       this.prisma.weeklyStoreReport.count({ where }),
     ]);

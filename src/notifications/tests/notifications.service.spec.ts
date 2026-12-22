@@ -210,8 +210,9 @@ describe('NotificationsService', () => {
         id: `chequeo-no-x1-${at.getTime()}`,
         kind: 'chequeo',
         tone: 'danger',
-        title: 'San Benito: no se pudo «Verificar la calidad de la bebida»',
-        description: 'La leche llegó cortada. · Administrador · Mediodía · 14 dic · marcó Ana',
+        title: 'No se pudo «Verificar la calidad de la bebida»',
+        description: 'San Benito · Administrador · Mediodía · 14 dic · marcó Ana',
+        note: 'La leche llegó cortada.',
         href: '/dashboard/listas-chequeo/administrador?tienda=2&fecha=2026-12-14',
       });
     });

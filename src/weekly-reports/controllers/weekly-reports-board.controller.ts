@@ -44,7 +44,7 @@ export class WeeklyReportsBoardController {
   }
 
   @Get('history')
-  @ApiOperation({ summary: 'Semanas guardadas de una tienda, paginado (más reciente primero por defecto).' })
+  @ApiOperation({ summary: 'Semanas guardadas de una tienda, paginado (más reciente primero por defecto), con cuántas tareas del checklist cumplió la tienda.' })
   history(@Query() query: FindStoreWeeklyReportsQueryDto) {
     return this.reportsService.storeHistory(query.posConfigId, query);
   }

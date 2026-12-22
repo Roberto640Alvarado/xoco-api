@@ -9,6 +9,7 @@ import {
   PublishedWeeklyReportDoc,
   PublishedWeeklyReportItemDoc,
   WeeklyReportBoardDoc,
+  WeeklyReportHistoryItemDoc,
   WeeklyReportSummaryDoc,
 } from '../doc/weekly-report.doc.js';
 import type { WeeklyReportKpisDoc } from '../doc/weekly-report-kpis.doc.js';
@@ -331,13 +332,26 @@ export class WeeklyReportsService {
   }
 
   /** Semanas guardadas de una tienda (historial de la pizarra). */
-  async storeHistory(posConfigId: number, query: FindWeeklyReportsQueryDto): Promise<PaginatedDoc<WeeklyReportSummaryDoc>> {
+  async storeHistory(posConfigId: number, query: FindWeeklyReportsQueryDto): Promise<PaginatedDoc<WeeklyReportHistoryItemDoc>> {
     const [storeName, { items, total }] = await Promise.all([
       this.kpisService.storeName(posConfigId),
       this.repository.listForStore(posConfigId, query.page, query.limit, sortOrder(query.sort)),
     ]);
+    const checks = await this.checks.findItemIdsByReports(items.map((item) => item.id));
+    const doneByReport = new Map<string, Set<string>>();
+    for (const check of checks) {
+      const done = doneByReport.get(check.reportId) ?? new Set<string>();
+      done.add(check.itemId);
+      doneByReport.set(check.reportId, done);
+    }
     return paginate(
-      items.map((item) => toSummary(item, storeName)),
+      items.map((item) => {
+        // Solo cuentan las tareas que siguen en lo publicado (una marcada y luego quitada no suma).
+        const published = normalizeChecklist(item.publishedChecklist, true);
+        const done = doneByReport.get(item.id);
+        const tasks = published.length > 0 ? { total: published.length, done: published.filter((task) => done?.has(task.id)).length } : null;
+        return { ...toSummary(item, storeName), tasks };
+      }),
       total,
       query.page,
       query.limit,

@@ -20,6 +20,8 @@ export interface NotificationDoc {
   tone: NotificationTone;
   title: string;
   description: string;
+  /** Comentario que escribió quien lo reportó (se muestra aparte, en su recuadro). */
+  note?: string | null;
   /** Cuándo pasó (para ordenar y mostrar "hace 5 min"). */
   at: Date;
   /** Pantalla donde se atiende. */
@@ -247,10 +249,9 @@ export class NotificationsService {
       id: `chequeo-no-${notice.id}-${notice.at.getTime()}`,
       kind: 'chequeo' as const,
       tone: 'danger' as const,
-      title: `${notice.storeName}: no se pudo «${shorten(notice.itemTitle, 80)}»`,
-      description: [notice.note ? shorten(notice.note, 140) : null, `${CHECKLIST_LEVEL_LABEL[notice.level]} · ${notice.blockLabel} · ${dayMonth(notice.date)}`, `marcó ${notice.byName ?? notice.byEmail}`]
-        .filter(Boolean)
-        .join(' · '),
+      title: `No se pudo «${shorten(notice.itemTitle, 80)}»`,
+      description: `${notice.storeName} · ${CHECKLIST_LEVEL_LABEL[notice.level]} · ${notice.blockLabel} · ${dayMonth(notice.date)} · marcó ${notice.byName ?? notice.byEmail}`,
+      note: notice.note ? shorten(notice.note, 140) : null,
       at: notice.at,
       href: `${CHECKLISTS_HREF}/${CHECKLIST_LEVEL_SLUG[notice.level]}?tienda=${notice.posConfigId}&fecha=${notice.date}`,
     }));
