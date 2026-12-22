@@ -5,7 +5,7 @@ import { enumerateDates, shiftDate, todayStoreDate } from '../../common/utils/st
 import type { StoreDoc } from '../../sales/doc/sales.doc.js';
 import { SalesService } from '../../sales/services/sales.service.js';
 import { UsersService } from '../../users/services/users.service.js';
-import { CHECKLIST_LEVEL_LABEL, CHECKLIST_REMINDER_MINUTES } from '../constants/store-checklist.const.js';
+import { CHECKLIST_LEVEL_LABEL, CHECKLIST_LEVELS, CHECKLIST_REMINDER_MINUTES } from '../constants/store-checklist.const.js';
 import type { ChecklistDayQueryDto } from '../dto/checklist-query.dto.js';
 import type { SetChecklistMarkDto } from '../dto/set-checklist-mark.dto.js';
 import type {
@@ -22,7 +22,6 @@ import type { ChecklistBlockTemplate } from '../types/store-checklist.types.js';
 import { blockPhase, storeMinutesNow, timeToMinutes } from '../utils/store-checklist-time.util.js';
 import { StoreChecklistTemplatesService } from './store-checklist-templates.service.js';
 
-const LEVELS: StoreChecklistLevel[] = [StoreChecklistLevel.SERVICIO, StoreChecklistLevel.ADMINISTRADOR];
 const STORES_CACHE_MS = 5 * 60 * 1000;
 /** Avisos de "No" que ve la campana de Admin/Finanzas. */
 const NO_NOTICE_DAYS = 2;
@@ -128,8 +127,11 @@ export class StoreChecklistsService {
       if (!day) byStoreDay.set(key, (day = new Map()));
       day.set(markKey(mark.blockKey, mark.itemId), mark.status);
     }
-    const servicio = blocks.filter((block) => block.level === StoreChecklistLevel.SERVICIO);
-    const administrador = blocks.filter((block) => block.level === StoreChecklistLevel.ADMINISTRADOR);
+    const byLevel = (level: StoreChecklistLevel) => blocks.filter((block) => block.level === level);
+    const servicio = byLevel(StoreChecklistLevel.SERVICIO);
+    const administrador = byLevel(StoreChecklistLevel.ADMINISTRADOR);
+    const encargado = byLevel(StoreChecklistLevel.ENCARGADO);
+    const cajero = byLevel(StoreChecklistLevel.CAJERO);
 
     return {
       weekStart,
@@ -141,7 +143,14 @@ export class StoreChecklistsService {
         storeName: store.name,
         days: dates.map((day) => {
           const dayMarks = byStoreDay.get(`${store.id}|${day}`) ?? new Map<string, StoreChecklistStatus>();
-          return { date: day, future: day > today, servicio: count(servicio, dayMarks), administrador: count(administrador, dayMarks) };
+          return {
+            date: day,
+            future: day > today,
+            servicio: count(servicio, dayMarks),
+            administrador: count(administrador, dayMarks),
+            encargado: count(encargado, dayMarks),
+            cajero: count(cajero, dayMarks),
+          };
         }),
       })),
     };
@@ -216,7 +225,7 @@ export class StoreChecklistsService {
     const byKey = new Map(marks.map((mark) => [markKey(mark.blockKey, mark.itemId), mark]));
     const statuses = new Map(marks.map((mark) => [markKey(mark.blockKey, mark.itemId), mark.status]));
 
-    const levels: ChecklistDayLevelDoc[] = LEVELS.map((level) => {
+    const levels: ChecklistDayLevelDoc[] = CHECKLIST_LEVELS.map((level) => {
       const levelBlocks = blocks.filter((block) => block.level === level);
       const dayBlocks: ChecklistDayBlockDoc[] = levelBlocks.map((block) => ({
         key: block.key,

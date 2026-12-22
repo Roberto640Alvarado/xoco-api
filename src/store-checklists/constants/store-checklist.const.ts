@@ -7,22 +7,41 @@ export const CHECKLIST_BLOCK_MAX_ITEMS = 60;
 export const CHECKLIST_ACTIVITY_TITLE_MAX = 160;
 export const CHECKLIST_BLOCK_LABEL_MAX = 60;
 export const CHECKLIST_NOTE_MAX = 300;
-export const CHECKLIST_MAX_BLOCKS = 20;
+export const CHECKLIST_MAX_BLOCKS = 40;
 /** Cuánto antes de que empiece un bloque con hora avisa la campana a la tienda. */
 export const CHECKLIST_REMINDER_MINUTES = 15;
+
+/** Orden de las listas en el panel (y en la hoja del día). */
+export const CHECKLIST_LEVELS: StoreChecklistLevel[] = [
+  StoreChecklistLevel.SERVICIO,
+  StoreChecklistLevel.ADMINISTRADOR,
+  StoreChecklistLevel.ENCARGADO,
+  StoreChecklistLevel.CAJERO,
+];
 
 export const CHECKLIST_LEVEL_LABEL: Record<StoreChecklistLevel, string> = {
   SERVICIO: 'Servicio',
   ADMINISTRADOR: 'Administrador',
+  ENCARGADO: 'Encargado',
+  CAJERO: 'Cajero',
+};
+
+/** Ruta de cada lista en el panel: /dashboard/listas-chequeo/<slug>. */
+export const CHECKLIST_LEVEL_SLUG: Record<StoreChecklistLevel, string> = {
+  SERVICIO: 'servicio',
+  ADMINISTRADOR: 'administrador',
+  ENCARGADO: 'encargado',
+  CAJERO: 'cajero',
 };
 
 const items = (prefix: string, rows: [string, number | null][]) =>
   rows.map(([title, minutes], index) => ({ id: `${prefix}-${String(index + 1).padStart(2, '0')}`, title, minutes }));
 
 /**
- * Plantilla inicial, tomada de las hojas "servicio" y "administrador" del Excel
- * "Listas de Chequeo Xocolatísimo". Se carga la primera vez que se consultan
- * las listas (colección vacía); después todo se edita desde el panel.
+ * Plantilla inicial, tomada de las hojas "servicio", "administrador",
+ * "encargado" y "cajero" del Excel "Listas de Chequeo Xocolatísimo". Se carga
+ * por lista la primera vez que esa lista no tiene bloques; después todo se
+ * edita desde el panel.
  */
 export const DEFAULT_CHECKLIST_BLOCKS: ChecklistBlockTemplate[] = [
   {
@@ -141,6 +160,61 @@ export const DEFAULT_CHECKLIST_BLOCKS: ChecklistBlockTemplate[] = [
       ['Verificar la calidad de los postres', null],
       ['Revisar calidad e higiene de los alimentos', null],
       ['Hacer el cierre del restaurante según la lista de chequeo', null],
+    ]),
+  },
+  {
+    key: 'encargado-actividades',
+    level: StoreChecklistLevel.ENCARGADO,
+    label: 'Actividades',
+    startTime: null,
+    endTime: null,
+    order: 1,
+    items: items('en', [
+      ['Revisar la entrada al local', null],
+      ['Revisar la limpieza exterior e interior', 5],
+      ['Revisar el periódico, las redes sociales y los chats pendientes', 15],
+      ['Revisar las listas de chequeo de caja y de servicio', 15],
+      ['Revisar el mantenimiento preventivo y correctivo', 10],
+      ['Revisar caja chica, gastos y remesas efectuadas en el banco autorizado', 10],
+      ['Verificar el funcionamiento de los aires acondicionados', 5],
+      ['Revisar el buen funcionamiento de cámaras y equipo de computación', 10],
+      ['Revisar el buen funcionamiento de los equipos refrigerados', 15],
+      ['Pasar la lista de higiene y seguridad', 30],
+      ['Verificar el funcionamiento de las luces (focos o lámparas quemados)', 10],
+      ['Revisar pedidos pendientes de entrega', 10],
+      ['Revisar la limpieza de los baños: espejo, azulejos, rejillas, papel y jabón', 10],
+      ['Revisar orden y limpieza del área de caja y promocionales a la venta', 10],
+      ['Revisar orden y limpieza en el servicio del restaurante: mesas, sillas y utilería', 15],
+      ['Revisar orden y limpieza de productos en mostrador y equipo refrigerado', 20],
+      ['Verificar el abastecimiento de las áreas', 15],
+      ['Supervisar que los clientes sean atendidos sin problemas y evitar cuellos de botella', 10],
+      ['Resolver problemas con clientes o empleados', 15],
+      ['Verificar que se esté facturando correctamente', 10],
+      ['Platicar con empleados con llegadas tarde o ausencias (formato)', 15],
+      ['Verificar que se cumpla el horario establecido y que los empleados coman a la hora establecida', null],
+    ]),
+  },
+  {
+    key: 'cajero-apertura',
+    level: StoreChecklistLevel.CAJERO,
+    label: 'Apertura',
+    startTime: null,
+    endTime: null,
+    order: 1,
+    items: items('cj', [
+      ['Contar el fondo de caja chica y hacer cambio si es necesario para el vuelto', null],
+      ['Probar el equipo de cómputo y hacer prueba de tickets en las impresoras', null],
+      ['Verificar que el efectivo del día anterior esté remesado en el banco autorizado', null],
+      ['Verificar los materiales necesarios para el día, siguiendo las listas de abastecimiento', null],
+      ['Ordenar el área de trabajo', null],
+      ['Contestar el teléfono con el script autorizado', null],
+      ['Sonreír en todo momento y hacer sentir importante al cliente', null],
+      ['Verificar que las facturas tengan la información completa', null],
+      ['Estar pendiente de los clientes', null],
+      ['Hacer corte de caja y entregar el fondo al encargado', null],
+      ['Hacer el corte en el POS', null],
+      ['Brindar toda la información que el cliente solicite', null],
+      ['Hacer el procedimiento de cobro en el tiempo establecido', null],
     ]),
   },
 ];

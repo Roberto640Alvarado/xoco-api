@@ -7,7 +7,7 @@ import { StockRequestsService } from '../../stock-requests/services/stock-reques
 import { WeeklyReportsService } from '../../weekly-reports/services/weekly-reports.service.js';
 import { PermissionsService } from '../../permissions/services/permissions.service.js';
 import { StoreChecklistsService } from '../../store-checklists/services/store-checklists.service.js';
-import { CHECKLIST_LEVEL_LABEL, CHECKLIST_REMINDER_MINUTES } from '../../store-checklists/constants/store-checklist.const.js';
+import { CHECKLIST_LEVEL_LABEL, CHECKLIST_LEVEL_SLUG, CHECKLIST_REMINDER_MINUTES } from '../../store-checklists/constants/store-checklist.const.js';
 import { formatStoreTime, storeDateTime } from '../../store-checklists/utils/store-checklist-time.util.js';
 import { NotificationReadsRepository } from '../repositories/notification-reads.repository.js';
 
@@ -237,7 +237,7 @@ export class NotificationsService {
             ? `${level} · empieza a las ${formatStoreTime(reminder.startTime)} · ${reminder.total} actividades`
             : `${level} · ${range} · faltan ${reminder.pending} de ${reminder.total}`,
           at: soon ? new Date(start.getTime() - CHECKLIST_REMINDER_MINUTES * 60 * 1000) : start,
-          href: `${CHECKLISTS_HREF}/${reminder.level === 'ADMINISTRADOR' ? 'administrador' : 'servicio'}#bloque-${reminder.key}`,
+          href: `${CHECKLISTS_HREF}/${CHECKLIST_LEVEL_SLUG[reminder.level]}#bloque-${reminder.key}`,
         };
       });
     }
@@ -252,7 +252,7 @@ export class NotificationsService {
         .filter(Boolean)
         .join(' · '),
       at: notice.at,
-      href: `${CHECKLISTS_HREF}/${notice.level === 'ADMINISTRADOR' ? 'administrador' : 'servicio'}?tienda=${notice.posConfigId}&fecha=${notice.date}`,
+      href: `${CHECKLISTS_HREF}/${CHECKLIST_LEVEL_SLUG[notice.level]}?tienda=${notice.posConfigId}&fecha=${notice.date}`,
     }));
   }
 

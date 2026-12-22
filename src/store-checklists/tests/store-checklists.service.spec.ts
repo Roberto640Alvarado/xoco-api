@@ -140,7 +140,7 @@ describe('StoreChecklistsService', () => {
     const week = await service.getWeek('2026-12-16');
     expect(week).toMatchObject({ weekStart: '2026-12-14', weekEnd: '2026-12-20', today: '2026-12-14' });
     expect(week.dates).toHaveLength(7);
-    expect(week.stores[0].days[0]).toEqual({ date: '2026-12-14', future: false, servicio: { done: 1, no: 0, total: 2 }, administrador: { done: 0, no: 0, total: 3 } });
+    expect(week.stores[0].days[0]).toEqual({ date: '2026-12-14', future: false, servicio: { done: 1, no: 0, total: 2 }, administrador: { done: 0, no: 0, total: 3 }, encargado: { done: 0, no: 0, total: 0 }, cajero: { done: 0, no: 0, total: 0 } });
     expect(week.stores[1].days[1]).toMatchObject({ future: true, administrador: { done: 0, no: 1, total: 3 } });
   });
 

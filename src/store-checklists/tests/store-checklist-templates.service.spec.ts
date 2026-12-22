@@ -33,8 +33,8 @@ function setup(rows: unknown[][]) {
 }
 
 describe('StoreChecklistTemplatesService', () => {
-  it('la primera vez carga la plantilla del Excel (Servicio: Apertura y Cierre; Administrador: 3 bloques)', async () => {
-    const { service, repository } = setup([[], [row({}), row({ key: 'servicio-cierre', level: 'SERVICIO', label: 'Cierre', order: 2 })]]);
+  it('la primera vez carga la plantilla del Excel de las 4 listas', async () => {
+    const { service, repository } = setup([[], [], [row({}), row({ key: 'servicio-cierre', level: 'SERVICIO', label: 'Cierre', order: 2 })]]);
     const blocks = await service.findAll();
     expect(repository.createMany).toHaveBeenCalledWith(DEFAULT_CHECKLIST_BLOCKS);
     expect(blocks.map((block) => block.key)).toEqual(['servicio-cierre', 'administrador-tarde']);
@@ -44,7 +44,16 @@ describe('StoreChecklistTemplatesService', () => {
       ['administrador-manana', 11],
       ['administrador-mediodia', 10],
       ['administrador-tarde', 6],
+      ['encargado-actividades', 22],
+      ['cajero-apertura', 13],
     ]);
+  });
+
+  it('si ya hay Servicio y Administrador, solo carga Encargado y Cajero', async () => {
+    const existing = [row({ key: 'servicio-cierre', level: 'SERVICIO' }), row({})];
+    const { service, repository } = setup([existing, existing, existing]);
+    await service.findAll();
+    expect(repository.createMany).toHaveBeenCalledWith(DEFAULT_CHECKLIST_BLOCKS.filter((block) => block.level === 'ENCARGADO' || block.level === 'CAJERO'));
   });
 
   it('lee los items guardados descartando lo inválido o repetido', () => {
@@ -69,9 +78,17 @@ describe('StoreChecklistTemplatesService', () => {
     await expect(service.save('mal clave', dto, 'a')).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('quitar un bloque que no existe es 404', async () => {
-    const { service } = setup([[row({})]]);
+  it('quitar: 404 si no existe y no deja una lista sin bloques', async () => {
+    const all = [
+      row({ key: 'servicio-cierre', level: 'SERVICIO' }),
+      row({ key: 'administrador-manana', label: 'Mañana' }),
+      row({}),
+      row({ key: 'encargado-actividades', level: 'ENCARGADO' }),
+      row({ key: 'cajero-apertura', level: 'CAJERO' }),
+    ];
+    const { service } = setup([all]);
     await expect(service.remove('administrador-tarde')).resolves.toBeUndefined();
     await expect(service.remove('nada')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.remove('cajero-apertura')).rejects.toThrow('al menos un bloque');
   });
 });

@@ -779,12 +779,14 @@ model ApiKey {
   @@map("api_keys")
 }
 
-// Listas de chequeo diarias de las tiendas (hojas "servicio" y "administrador"
-// del Excel de operaciones). Cada nivel tiene sus bloques (Apertura, Cierre,
+// Listas de chequeo diarias de las tiendas (hojas "servicio", "administrador",
+// "encargado" y "cajero" del Excel de operaciones). Cada nivel tiene sus bloques (Apertura, Cierre,
 // o bloques por horario) con sus actividades; la tienda las marca cada día.
 enum StoreChecklistLevel {
   SERVICIO
   ADMINISTRADOR
+  ENCARGADO
+  CAJERO
 }
 
 enum StoreChecklistStatus {

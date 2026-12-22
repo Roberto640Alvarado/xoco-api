@@ -55,6 +55,8 @@ export interface ChecklistWeekCellDoc {
   future: boolean;
   servicio: ChecklistCountDoc;
   administrador: ChecklistCountDoc;
+  encargado: ChecklistCountDoc;
+  cajero: ChecklistCountDoc;
 }
 
 export interface ChecklistWeekStoreDoc {

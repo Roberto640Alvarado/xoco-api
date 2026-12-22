@@ -1,12 +1,19 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { StoreChecklistBlock, StoreChecklistLevel } from '../../generated/prisma/index.js';
-import { CHECKLIST_ACTIVITY_TITLE_MAX, CHECKLIST_BLOCK_MAX_ITEMS, CHECKLIST_ID_PATTERN, CHECKLIST_MAX_BLOCKS, DEFAULT_CHECKLIST_BLOCKS } from '../constants/store-checklist.const.js';
+import { StoreChecklistBlock } from '../../generated/prisma/index.js';
+import {
+  CHECKLIST_ACTIVITY_TITLE_MAX,
+  CHECKLIST_BLOCK_MAX_ITEMS,
+  CHECKLIST_ID_PATTERN,
+  CHECKLIST_LEVEL_LABEL,
+  CHECKLIST_LEVELS,
+  CHECKLIST_MAX_BLOCKS,
+  DEFAULT_CHECKLIST_BLOCKS,
+} from '../constants/store-checklist.const.js';
 import type { SaveChecklistBlockDto } from '../dto/save-checklist-block.dto.js';
 import { StoreChecklistBlocksRepository } from '../repositories/store-checklist-blocks.repository.js';
 import type { ChecklistActivity, ChecklistBlockTemplate } from '../types/store-checklist.types.js';
 import { timeToMinutes } from '../utils/store-checklist-time.util.js';
 
-const LEVEL_ORDER: StoreChecklistLevel[] = [StoreChecklistLevel.SERVICIO, StoreChecklistLevel.ADMINISTRADOR];
 
 /** Lee los items guardados como Json, descartando lo que no tenga la forma esperada. */
 export function parseActivities(raw: unknown): ChecklistActivity[] {
@@ -56,13 +63,13 @@ export class StoreChecklistTemplatesService {
   /** Todos los bloques, por nivel (Servicio primero) y en su orden. */
   async findAll(): Promise<ChecklistBlockTemplate[]> {
     let blocks = await this.repository.findAll();
-    if (blocks.length === 0) {
+    if (CHECKLIST_LEVELS.some((level) => !blocks.some((block) => block.level === level))) {
       await this.seedDefaults();
       blocks = await this.repository.findAll();
     }
     return blocks
       .map(toTemplate)
-      .sort((a, b) => LEVEL_ORDER.indexOf(a.level) - LEVEL_ORDER.indexOf(b.level) || a.order - b.order || a.label.localeCompare(b.label));
+      .sort((a, b) => CHECKLIST_LEVELS.indexOf(a.level) - CHECKLIST_LEVELS.indexOf(b.level) || a.order - b.order || a.label.localeCompare(b.label));
   }
 
   async save(key: string, dto: SaveChecklistBlockDto, email: string): Promise<ChecklistBlockTemplate> {
@@ -98,15 +105,30 @@ export class StoreChecklistTemplatesService {
   }
 
   async remove(key: string): Promise<void> {
+    const current = await this.findAll();
+    const block = current.find((candidate) => candidate.key === key);
+    if (!block) throw new NotFoundException('Ese bloque no existe.');
+    // Una lista sin bloques volvería a cargar la plantilla del Excel: siempre queda al menos uno.
+    if (current.filter((candidate) => candidate.level === block.level).length <= 1) {
+      throw new BadRequestException(`La lista de ${CHECKLIST_LEVEL_LABEL[block.level]} necesita al menos un bloque.`);
+    }
     if (!(await this.repository.delete(key))) throw new NotFoundException('Ese bloque no existe.');
   }
 
-  /** Carga la plantilla del Excel una sola vez, aunque lleguen varias consultas a la vez. */
+  /**
+   * Carga la plantilla del Excel de cada lista que todavía no tiene bloques
+   * (al estrenar Encargado y Cajero, solo esas), una sola vez aunque lleguen
+   * varias consultas a la vez.
+   */
   private seedDefaults(): Promise<void> {
     this.seeding ??= (async () => {
-      if ((await this.repository.count()) > 0) return;
-      await this.repository.createMany(DEFAULT_CHECKLIST_BLOCKS);
-      this.logger.log('Listas de chequeo: se cargó la plantilla inicial (Servicio y Administrador).');
+      const existing = await this.repository.findAll();
+      const keys = new Set(existing.map((block) => block.key));
+      const missing = CHECKLIST_LEVELS.filter((level) => !existing.some((block) => block.level === level));
+      const toCreate = DEFAULT_CHECKLIST_BLOCKS.filter((block) => missing.includes(block.level) && !keys.has(block.key));
+      if (toCreate.length === 0) return;
+      await this.repository.createMany(toCreate);
+      this.logger.log(`Listas de chequeo: se cargó la plantilla inicial (${[...new Set(toCreate.map((block) => CHECKLIST_LEVEL_LABEL[block.level]))].join(', ')}).`);
     })().finally(() => {
       this.seeding = null;
     });
