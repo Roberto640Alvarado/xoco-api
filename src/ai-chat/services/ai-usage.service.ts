@@ -22,6 +22,8 @@ export interface RecordUsageInput {
   status: 'OK' | 'ERROR' | 'DETENIDA';
   errorMessage?: string | null;
   durationMs: number;
+  /** Costo ya calculado (la voz tiene precios de audio aparte). Si falta, se estima con el precio del modelo. */
+  costUsd?: number;
 }
 
 /** Inicio del día local de El Salvador (UTC-6) en UTC. */
@@ -147,7 +149,7 @@ export class AiUsageService {
         userName: input.user.name ?? null,
         inputTokens: input.inputTokens,
         outputTokens: input.outputTokens,
-        costUsd: estimateCost(input.provider, input.model, input.inputTokens, input.outputTokens),
+        costUsd: input.costUsd ?? estimateCost(input.provider, input.model, input.inputTokens, input.outputTokens),
         steps: input.steps,
         toolCalls: input.toolCalls,
         status: input.status,

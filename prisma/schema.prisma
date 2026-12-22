@@ -608,6 +608,27 @@ model AiConversation {
   @@map("ai_conversations")
 }
 
+// Llamadas de Xoco IA › Voz en vivo: la transcripción y lo que Xoco dejó en
+// pantalla (tablas, gráficas y notas). Privadas: solo las ve quien llamó.
+model AiVoiceCall {
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId     String   @db.ObjectId
+  title      String
+  model      String
+  // 'EN_CURSO' | 'OK' | 'DETENIDA' | 'ERROR'
+  status     String
+  durationMs Int      @default(0)
+  // [{ id, role, kind: 'text' | 'table' | 'chart' | 'note', ... }]
+  entries    Json
+  // Todo lo dicho en texto plano, para buscar en el historial.
+  text       String   @default("")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([userId, createdAt])
+  @@map("ai_voice_calls")
+}
+
 model AiConversationMessage {
   id             String   @id @default(auto()) @map("_id") @db.ObjectId
   conversationId String   @db.ObjectId
