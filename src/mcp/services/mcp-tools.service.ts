@@ -30,7 +30,7 @@ function instructions(): string {
   const today = STORE_DATE.format(new Date());
   return `Conector de Xocolatísimo ("Xoco"), chocolatería en El Salvador. SOLO LECTURA, para Super admin y Finanzas.
 
-Úsalo siempre que el usuario mencione Xoco, Xocolatísimo, Xocolatisimo, Xocolatisimo SV, "la chocolatería", sus tiendas (CENTRIKA, San Benito, Sucursal Escalón, Tienda Ramblas), Planta, ventas, metas, inventario, kardex, solicitudes de stock, recetas o datos de Odoo del negocio.
+Úsalo siempre que el usuario mencione Xoco, Xocolatísimo, Xocolatisimo, Xocolatisimo SV, "la chocolatería", sus tiendas (CENTRIKA, San Benito, Sucursal Escalón, Tienda Ramblas), Planta, ventas, metas, inventario, kardex, movimientos (merma, regalías, degustaciones, entradas, traslados), solicitudes de stock, pizarra semanal, listas de chequeo, notificaciones, recetas o datos de Odoo del negocio.
 
 Hoy en El Salvador es ${today} (UTC-6). Interpreta "hoy", "ayer", "esta semana" o "este mes" con esa fecha.
 
@@ -45,7 +45,15 @@ CIFRA OFICIAL DE VENTAS (muy importante, para que todas las respuestas coincidan
 - Di siempre de qué reporte sale cada cifra (ej. "Venta Mensual del panel").
 - Si comparas una tienda, da contexto con las demás tiendas en el mismo período.
 - Antes de recomendar productos, revisa qué vende de verdad la tienda (xoco_productos_mas_vendidos).
-Para lo demás del panel: xoco_endpoints + xoco_get.
+Para lo demás del panel: xoco_get con estas rutas (los parámetros exactos, en xoco_endpoints):
+- Pizarra semanal (informe de cada tienda, semana de sábado a viernes; weekEnd = el viernes que la cierra, posConfigId 0 = "Todas las tiendas"):
+  /weekly-reports/board/week?weekEnd= (qué tiendas lo tienen sin empezar, en borrador o publicado), /weekly-reports/board?weekEnd=&posConfigId= (lo que se escribió y envió a la tienda), /weekly-reports/board/kpis?weekEnd=&posConfigId= (números de esa semana), /weekly-reports/board/history?posConfigId= (semanas anteriores, con cuántas tareas cumplió).
+- Listas de chequeo: /store-checklists/day?posConfigId=&date= (qué se marcó un día, quién, a qué hora y con qué nota; lo marcado "No"), /store-checklists/week?date= (cumplimiento de la semana, lunes a domingo, todas las tiendas por día), /store-checklists/templates (las actividades de cada bloque).
+- Movimientos de inventario: /inventory/movements/inbox (merma, regalías y degustaciones pendientes de confirmar, todas las tiendas), /inventory/stores/{posConfigId}/movements (historial de una tienda), /inventory/stores/{posConfigId}/ledger (registro de entradas y salidas con fecha y hora; filtro type: VENTA, MERMA, REGALIA, DEGUSTACION, ENTRADA, TRASLADO, CONTEO).
+- Solicitudes de stock a Planta o entre tiendas: /inventory/requests (filtros status: SOLICITADA, EN_PREPARACION, EN_CAMINO, RECIBIDA, CANCELADA; posConfigId; dateFrom/dateTo), /inventory/requests/{id} (productos y seguimiento completo), /inventory/requests/summary (hoy, por responder, en camino, por tienda y por día).
+- Notificaciones de la persona conectada: /notifications (avisos de hoy: solicitudes, movimientos, pizarra, etc.).
+- Cualquier otra cosa del panel (usuarios, metas de tickets y mayoreo, recetas, accesos): busca con xoco_endpoints (search) y consúltala con xoco_get.
+Si no encuentras algo a la primera, busca en xoco_endpoints antes de decir que no tienes acceso: todo lo que se ve en el panel se puede consultar.
 Para detalle que el panel no cubre, Odoo: odoo_models, odoo_fields, odoo_search_read, odoo_count, odoo_read_group.
 
 Reglas:
@@ -53,13 +61,14 @@ Reglas:
 - Los datetimes de Odoo vienen en UTC: el día local ${today} va de "${today} 06:00:00" a las 05:59:59 UTC del día siguiente.
 - Ventas de caja: pos.order (sin state='cancel') y pos.order.line. Facturas: account.move (out_invoice / out_refund).
 - Cajas de bombones ("3 Unidades", "6 Unid.", "15 Unid.", "24 Unid."): en pos.order.line son UNA línea con is_combo_product=true; los sabores NO salen como líneas, van en qty_combo_dict ({id de combo.products: piezas por caja}, multiplicar por qty). Para saber qué bombones salieron usa xoco_kardex o xoco_inventario_tienda, que ya los desglosan.
+- Kardex: xoco_kardex trae la tienda completa en resumen (una fila por producto). Para ver las líneas de un producto o un tipo (quién registró una merma, cuándo entró algo) pide detalle con productId, buscar o tipo. Para varias tiendas, llámalo una vez por tienda.
 - Para muchos registros usa odoo_read_group u odoo_count en vez de traer todo.
 - Montos en dólares (USD). Responde en español.
 - Nada de esto crea, cambia ni borra datos: si piden modificar algo, explica que el conector es solo de consulta y que se hace en el panel.`;
 }
 
 function text(data: unknown) {
-  let value = typeof data === 'string' ? data : JSON.stringify(data, null, 1);
+  let value = typeof data === 'string' ? data : JSON.stringify(data);
   if (value.length > MAX_TEXT) value = `${value.slice(0, MAX_TEXT)}\n…[recortado: pide menos filas o campos]`;
   return { content: [{ type: 'text' as const, text: value }] };
 }
@@ -88,6 +97,104 @@ function lastDayOfMonth(month: string): string {
   const [y, m] = month.split('-').map(Number);
   const day = new Date(Date.UTC(y, m, 0)).getUTCDate();
   return `${month}-${String(day).padStart(2, '0')}`;
+}
+
+interface KardexLine {
+  storeDate: string;
+  occurredAt: string;
+  type: string;
+  concept: string;
+  reference: string | null;
+  registeredBy: string | null;
+  quantityIn: number;
+  quantityOut: number;
+  adjustment: number | null;
+  balance: number;
+}
+
+interface KardexProduct {
+  productId: number;
+  productName: string;
+  categoryName: string;
+  unit: string;
+  openingBalance: number;
+  closingBalance: number;
+  totalIn: number;
+  totalOut: number;
+  totalAdjustment: number;
+  rows: KardexLine[];
+}
+
+interface KardexResponse {
+  posConfigId: number;
+  storeName: string;
+  dateFrom: string;
+  dateTo: string;
+  products: KardexProduct[];
+}
+
+const KARDEX_OUT_TYPES = ['VENTA', 'MERMA', 'REGALIA', 'DEGUSTACION', 'TRASLADO'] as const;
+const round = (value: number) => Math.round(value * 1000) / 1000;
+
+/**
+ * Kardex en forma compacta (columnas + filas) para que quepa la tienda completa:
+ * el kardex crudo repite cada venta como objeto y una tienda en un mes pasa de
+ * 100.000 caracteres, así que el asistente solo veía una parte de los productos.
+ */
+export function summarizeKardex(
+  data: KardexResponse,
+  options: { buscar?: string; tipo?: string; detalle?: boolean; incluirSinMovimiento?: boolean },
+) {
+  const term = options.buscar?.trim().toLowerCase();
+  const products = (data.products ?? [])
+    .filter((product) => !term || `${product.productName} ${product.categoryName}`.toLowerCase().includes(term))
+    .filter((product) => !options.tipo || product.rows.some((row) => row.type === options.tipo))
+    .filter((product) => options.incluirSinMovimiento || product.rows.length > 0 || product.openingBalance !== 0 || product.closingBalance !== 0);
+
+  const columnas = ['producto', 'productId', 'categoria', 'unidad', 'inicial', 'entradas', 'ventas', 'merma', 'regalias', 'degustaciones', 'traslados', 'ajustePorConteo', 'final'];
+  const filas = products.map((product) => {
+    const outs = Object.fromEntries(KARDEX_OUT_TYPES.map((type) => [type, 0])) as Record<(typeof KARDEX_OUT_TYPES)[number], number>;
+    for (const row of product.rows) {
+      if (row.type in outs) outs[row.type as keyof typeof outs] += row.quantityOut;
+    }
+    return [
+      product.productName.trim(),
+      product.productId,
+      product.categoryName,
+      product.unit,
+      round(product.openingBalance),
+      round(product.totalIn),
+      round(outs.VENTA),
+      round(outs.MERMA),
+      round(outs.REGALIA),
+      round(outs.DEGUSTACION),
+      round(outs.TRASLADO),
+      round(product.totalAdjustment),
+      round(product.closingBalance),
+    ];
+  });
+
+  const summary: Record<string, unknown> = {
+    tienda: data.storeName,
+    desde: data.dateFrom,
+    hasta: data.dateTo,
+    productos: filas.length,
+    nota: 'Ventas del POS de Odoo; merma, regalías, degustaciones, entradas y traslados confirmados en el panel; "ajustePorConteo" es la diferencia al hacer un conteo físico.',
+    columnas,
+    filas,
+  };
+  if (options.detalle) {
+    summary.lineasColumnas = ['fecha', 'tipo', 'referencia', 'registradoPor', 'entra', 'sale', 'ajuste', 'saldo'];
+    summary.lineas = Object.fromEntries(
+      products.map((product) => [
+        product.productName.trim(),
+        product.rows
+          .filter((row) => !options.tipo || row.type === options.tipo)
+          .map((row) => [row.storeDate, row.type, row.reference, row.registeredBy, round(row.quantityIn), round(row.quantityOut), row.adjustment, round(row.balance)]),
+      ]),
+    );
+  }
+  return summary;
 }
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
@@ -347,16 +454,27 @@ export class McpToolsService {
       'xoco_kardex',
       {
         title: 'Kardex de una tienda de Xoco',
-        description: 'Kardex de inventario de una tienda de Xocolatísimo: saldo inicial, entradas, salidas, ajustes por conteo y saldo final por producto en un rango.',
+        description:
+          'Kardex de inventario de una tienda de Xocolatísimo en un rango. Por defecto trae TODOS los productos de la tienda en un resumen (una fila por producto: saldo inicial, entradas, ventas, merma, regalías, degustaciones, traslados, ajustes por conteo y saldo final). Con "detalle" o "productId" trae además cada línea (fecha, tipo, referencia, quién lo registró y saldo después de la línea).',
         inputSchema: {
           tienda: storeId,
           ...rangeSchema,
-          productId: z.number().int().positive().optional().describe('Solo este producto (id de Odoo, ver xoco_inventario_tienda).'),
+          productId: z.number().int().positive().optional().describe('Solo este producto (id de Odoo, ver xoco_inventario_tienda). Trae sus líneas.'),
+          buscar: z.string().optional().describe('Texto en el nombre del producto o su categoría (ej. "bombón", "Chococrok").'),
+          tipo: z
+            .enum(['VENTA', 'MERMA', 'REGALIA', 'DEGUSTACION', 'ENTRADA', 'TRASLADO', 'CONTEO'])
+            .optional()
+            .describe('Solo productos con este tipo de movimiento (y, con detalle, solo esas líneas).'),
+          detalle: z.boolean().optional().describe('true = incluye cada línea. Úsalo con productId, buscar o tipo para no traer demasiado.'),
+          incluirSinMovimiento: z.boolean().optional().describe('true = también productos sin saldo ni movimientos en el rango.'),
         },
         annotations: READ_ONLY,
       },
-      async ({ tienda, desde, hasta, productId }) =>
-        this.panelTool(user, `/inventory/stores/${tienda}/kardex`, { dateFrom: desde, dateTo: hasta ?? desde, productId }),
+      async ({ tienda, desde, hasta, productId, buscar, tipo, detalle, incluirSinMovimiento }) => {
+        const result = await this.panel(user, `/inventory/stores/${tienda}/kardex`, { dateFrom: desde, dateTo: hasta ?? desde, productId });
+        if ('error' in result) return failure(result.error as string);
+        return text(summarizeKardex(result.data as KardexResponse, { buscar, tipo, detalle: detalle ?? Boolean(productId), incluirSinMovimiento }));
+      },
     );
 
     // ------------------------------------------------------------ xoco-api
@@ -365,7 +483,7 @@ export class McpToolsService {
       {
         title: 'Consultas disponibles del panel de Xoco',
         description:
-          'Lista las consultas (GET) de xoco-api con su descripción y parámetros: ventas, metas, tiendas, inventario, kardex, solicitudes, recetas, usuarios. Filtra con "search" (ej. "kardex", "ventas", "inventory").',
+          'Lista las consultas (GET) de xoco-api con su descripción y parámetros: ventas, metas, tiendas, inventario, kardex, movimientos (merma, regalías, degustaciones), solicitudes de stock, pizarra semanal (weekly-reports), listas de chequeo (store-checklists), notificaciones, recetas, usuarios. Filtra con "search" (ej. "kardex", "weekly", "checklist", "requests", "movements", "notifications").',
         inputSchema: { search: z.string().optional().describe('Texto para filtrar por ruta o descripción.') },
         annotations: READ_ONLY,
       },

@@ -5,7 +5,8 @@ import type { OpenAPIObject } from '@nestjs/swagger';
 // el propio OAuth/MCP y la configuración del API key de Odoo.
 const BLOCKED_PREFIXES = ['/auth', '/oauth', '/mcp', '/.well-known', '/odoo/config', '/ai-chat'];
 
-const MAX_BODY_CHARS = 120_000;
+// Tope de seguridad de la respuesta cruda (~20 MB); lo que llega al asistente se recorta después.
+const MAX_BODY_CHARS = 20_000_000;
 
 export interface CatalogParam {
   name: string;
@@ -94,6 +95,8 @@ export class XocoApiCatalogService {
     const port = process.env.PORT ?? 4005;
     const url = `http://127.0.0.1:${port}${path}${params.size ? `?${params.toString()}` : ''}`;
     const response = await fetch(url, { headers: { Authorization: `Bearer ${panelToken}`, Accept: 'application/json' } });
+    // Sin recortar: quien llama la lee completa (el kardex de un mes pasa de 100.000
+    // caracteres) y recorta solo lo que devuelve al asistente. Tope de seguridad aparte.
     let body = await response.text();
     if (body.length > MAX_BODY_CHARS) {
       body = `${body.slice(0, MAX_BODY_CHARS)}\n…[respuesta recortada: ${body.length} caracteres en total. Pide un rango más chico o filtra más.]`;
